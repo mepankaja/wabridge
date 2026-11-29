@@ -115,6 +115,8 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
         _messages.tryEmit(text)
     }
 
+    fun notify(text: String) = say(text)
+
     // ----- step 1: recipients -----
     fun setSelectAll(value: Boolean) = update { it.copy(selectAll = value) }
 
@@ -159,13 +161,7 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
 
     fun applyTemplate(template: MessageTemplate) {
         viewModelScope.launch {
-            val atts = repo.getTemplateAttachments(template.id).map { it.toInfo() }.filter { File(it.path).exists() }
-            update {
-                it.copy(
-                    message = TextFieldValue(template.body, TextRange(template.body.length)),
-                    attachments = (it.attachments + atts).distinctBy { a -> a.path }
-                )
-            }
+            update { it.copy(message = TextFieldValue(template.body, TextRange(template.body.length))) }
             say("Template \"${template.title}\" applied")
         }
     }
@@ -257,7 +253,7 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
             update { it.copy(busy = true) }
             val existing = ui.value.draftId?.let { repo.getCampaign(it) }
             val base = buildCampaign(CampaignStatus.DRAFT, null)
-            val id = repo.saveDraft(base.copy(createdAt = existing?.createdAt ?: base.createdAt), ui.value.attachments)
+            val id = repo.saveDraft(base.copy(createdAt = existing?.createdAt ?: base.createdAt), emptyList())
             update { it.copy(draftId = id, busy = false) }
             say("Draft saved")
             onDone()
@@ -273,9 +269,10 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
         }
         viewModelScope.launch {
             update { it.copy(busy = true) }
-            val id = repo.createCampaign(buildCampaign(CampaignStatus.IN_PROGRESS, null), list, ui.value.attachments)
+            val id = repo.createCampaign(buildCampaign(CampaignStatus.IN_PROGRESS, null), list, emptyList())
             ui.value.draftId?.let { CampaignScheduler.cancel(repo.appContext, it) }
             ui.value = BroadcastUiState()
+            com.nxthub.wabridge.autosend.AutoSendController.autoStartCampaignId = id
             onStarted(id)
         }
     }
@@ -292,7 +289,7 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
         }
         viewModelScope.launch {
             update { it.copy(busy = true) }
-            val id = repo.createCampaign(buildCampaign(CampaignStatus.PENDING, atMillis), list, ui.value.attachments)
+            val id = repo.createCampaign(buildCampaign(CampaignStatus.PENDING, atMillis), list, emptyList())
             CampaignScheduler.schedule(repo.appContext, id, atMillis)
             ui.value = BroadcastUiState()
             say("Reminder set for ${formatDateTime(atMillis)}")

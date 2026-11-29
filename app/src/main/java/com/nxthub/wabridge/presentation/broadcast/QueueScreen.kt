@@ -1,5 +1,7 @@
 package com.nxthub.wabridge.presentation.broadcast
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,33 +13,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.NavigateBefore
-import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,20 +55,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import com.nxthub.wabridge.data.database.entities.BroadcastRecipient
+import com.nxthub.wabridge.autosend.AutoSendController
 import com.nxthub.wabridge.domain.model.CampaignStatus
 import com.nxthub.wabridge.domain.model.RecipientStatus
 import com.nxthub.wabridge.navigation.Routes
 import com.nxthub.wabridge.presentation.components.Avatar
-import com.nxthub.wabridge.presentation.components.AttachmentThumb
 import com.nxthub.wabridge.presentation.components.CollectMessages
 import com.nxthub.wabridge.presentation.components.ConfirmDialog
 import com.nxthub.wabridge.presentation.components.LoadingBox
-import com.nxthub.wabridge.presentation.components.MessageBubble
 import com.nxthub.wabridge.presentation.components.ScreenHeader
 import com.nxthub.wabridge.presentation.components.StatusChip
 import com.nxthub.wabridge.presentation.theme.BrandGradient
-import com.nxthub.wabridge.utils.formatDateTime
 import com.nxthub.wabridge.utils.repoViewModel
 
 @Composable
@@ -84,43 +73,41 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
     val vm = repoViewModel(key = "queue_$campaignId") { QueueViewModel(it, campaignId) }
     val stats by vm.campaign.collectAsStateWithLifecycle()
     val recipients by vm.recipients.collectAsStateWithLifecycle()
-    val attachments by vm.attachments.collectAsStateWithLifecycle()
-    val index by vm.viewIndex.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    var showConfirm by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
-    var markAnyway by remember { mutableStateOf<BroadcastRecipient?>(null) }
 
     CollectMessages(vm.messages, snackbar)
 
-    // When the user returns from WhatsApp, ask them to confirm what happened.
+    // Start automatically when the broadcast was just launched.
+    LaunchedEffect(stats != null, recipients.isNotEmpty()) {
+        if (stats != null && recipients.isNotEmpty() && AutoSendController.consumeAutoStart(campaignId)) {
+            vm.startSending(context)
+        }
+    }
+    // Coming back from the accessibility settings after enabling auto-send.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && vm.awaiting != null) showConfirm = true
+            if (event == Lifecycle.Event.ON_RESUME && vm.needsAccessibility && AutoSendController.isEnabled) {
+                vm.needsAccessibility = false
+                vm.startSending(context)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val s = stats
-    if (s == null || recipients.isEmpty() || index < 0) {
+    if (s == null || recipients.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Campaign", onBack = { nav.popBackStack() })
-            if (s != null && recipients.isEmpty()) {
-                Text("This campaign has no recipients.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LoadingBox()
-            }
+            ScreenHeader("Broadcast", onBack = { nav.popBackStack() })
+            if (s != null) Text("This campaign has no recipients.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else LoadingBox()
         }
         return
     }
 
     val c = s.campaign
-    val current = recipients.getOrNull(index.coerceIn(0, recipients.size - 1)) ?: return
-    val nextRecipient = recipients.getOrNull(index + 1)
-    val active = c.status == CampaignStatus.IN_PROGRESS || c.status == CampaignStatus.PENDING
     val finished = c.status == CampaignStatus.COMPLETED || c.status == CampaignStatus.STOPPED
     val remaining = s.pending
 
@@ -132,15 +119,17 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ----- progress -----
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(BrandGradient).padding(18.dp)) {
                 Column {
-                    Text("Campaign: ${c.name}", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (vm.running) "Sending to ${vm.currentName ?: "…"}" else "Broadcast",
+                        color = Color.White, style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         StatNumber("Total", s.total)
-                        StatNumber("Completed by you", s.sent)
-                        StatNumber("Skipped", s.skipped)
+                        StatNumber("Sent", s.sent)
+                        StatNumber("Failed", s.skipped)
                         StatNumber("Remaining", remaining)
                     }
                     Spacer(Modifier.height(12.dp))
@@ -150,101 +139,17 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
                         color = Color.White,
                         trackColor = Color.White.copy(alpha = 0.3f)
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "\"Completed\" means you confirmed pressing Send. WhatsApp does not report delivery to apps.",
-                        color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-            if (c.status == CampaignStatus.PENDING && c.scheduledAt != null) {
-                InfoBanner("Scheduled for ${formatDateTime(c.scheduledAt)}. You can also start right now.", Icons.Filled.Schedule)
-            }
-            if (c.status == CampaignStatus.PAUSED) {
-                InfoBanner("Campaign paused. Resume to keep sending.", Icons.Filled.Pause)
-            }
-
-            // ----- current recipient -----
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = vm::previous, enabled = index > 0) { Icon(Icons.Filled.NavigateBefore, "Previous recipient") }
+                    if (vm.running) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "Recipient ${index + 1} of ${recipients.size}",
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        IconButton(onClick = vm::next, enabled = index < recipients.size - 1) { Icon(Icons.Filled.NavigateNext, "Next recipient") }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(current.name, size = 56.dp)
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            Text(current.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("+${current.phone}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-                            if (current.groupName.isNotBlank()) {
-                                Text(current.groupName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        RecipientStatusPill(current.status)
-                    }
-                    Text("Personalised message", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    MessageBubble(vm.personalMessage(current), Modifier.fillMaxWidth())
-                    if (attachments.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(attachments, key = { it.path }) { AttachmentThumb(it, 64.dp) }
-                        }
-                        Text(
-                            "With attachments, WhatsApp may ask you to choose this chat. The message is copied so you can paste it as the caption.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.copyMessage(context, current) }) {
-                            Icon(Icons.Filled.ContentCopy, null, Modifier.height(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy message")
-                        }
-                        TextButton(onClick = { vm.copyNumber(context, current) }) { Text("Copy number") }
-                    }
-                    if (nextRecipient != null) {
-                        Text(
-                            "Next: ${nextRecipient.name} (+${nextRecipient.phone})",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                            "Keep your phone unlocked. WABridge will return here when it is done.",
+                            color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
             }
 
-            // ----- actions -----
-            if (active) {
-                Button(
-                    onClick = { vm.openWhatsApp(context) },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, null)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Open WhatsApp", fontSize = 16.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(
-                        onClick = {
-                            if (vm.hasOpened(current) || current.status == RecipientStatus.SENT) vm.markSent(context, current, openNext = false)
-                            else markAnyway = current
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.Check, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Mark as Sent")
-                    }
-                    OutlinedButton(onClick = { vm.skip(context, current, openNext = false) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.SkipNext, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Skip")
-                    }
-                }
+            if (vm.running) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = vm::pause, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Filled.Pause, null)
@@ -261,42 +166,43 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
                         Text("Stop")
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = vm.autoContinue, onCheckedChange = { vm.autoContinue = it })
-                    Text(
-                        "After I confirm, open the next chat automatically",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            } else if (c.status == CampaignStatus.PAUSED) {
-                Button(onClick = vm::resume, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Icon(Icons.Filled.PlayArrow, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Resume campaign")
-                }
-                OutlinedButton(
-                    onClick = { confirmStop = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Stop campaign") }
-            } else if (finished) {
+            } else if (c.status == CampaignStatus.COMPLETED || c.status == CampaignStatus.STOPPED) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                if (c.status == CampaignStatus.COMPLETED) "  Campaign complete" else "  Campaign stopped",
+                                if (c.status == CampaignStatus.COMPLETED) "  Broadcast complete" else "  Broadcast stopped",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
-                        Text("You confirmed ${s.sent} sent, skipped ${s.skipped}, ${remaining} still pending.")
+                        Text("${s.sent} sent, ${s.skipped} failed, $remaining not attempted.")
                         if (s.skipped + remaining > 0) {
-                            Button(onClick = vm::retry, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { vm.retry(context) }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Filled.Refresh, null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Retry skipped and pending (${s.skipped + remaining})")
+                                Text("Retry failed (${s.skipped + remaining})")
                             }
                         }
+                    }
+                }
+            } else {
+                Button(onClick = { vm.startSending(context) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Icon(if (c.status == CampaignStatus.PAUSED) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.Send, null)
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (c.status == CampaignStatus.PAUSED) "Resume sending" else "Start sending", fontSize = 16.sp)
+                }
+            }
+
+            recipients.forEach { r ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(r.name, size = 40.dp)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                            Text("+${r.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        RecipientStatusPill(r.status, active = vm.running && vm.currentName == r.name)
                     }
                 }
             }
@@ -304,49 +210,31 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
         }
     }
 
-    // ----- dialogs -----
-    val awaiting = vm.awaiting
-    if (showConfirm && awaiting != null) {
-        AlertDialog(
-            onDismissRequest = { showConfirm = false; vm.dismissAwaiting() },
-            title = { Text("Did you send it to ${awaiting.name}?") },
-            text = {
-                Column {
-                    Text("Only confirm if you pressed Send in WhatsApp. WABridge cannot see whether the message was delivered.")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = vm.autoContinue, onCheckedChange = { vm.autoContinue = it })
-                        Text("Open the next chat automatically", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showConfirm = false; vm.markSent(context, awaiting, openNext = true) }) { Text("Yes, I sent it") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { showConfirm = false; vm.dismissAwaiting() }) { Text("Not yet") }
-                    TextButton(onClick = { showConfirm = false; vm.skip(context, awaiting, openNext = true) }) { Text("Skip") }
-                }
-            }
-        )
-    }
-    markAnyway?.let { r ->
-        ConfirmDialog(
-            title = "Mark ${r.name} as sent?",
-            text = "You haven't opened WhatsApp for this person in this session. Only continue if you already sent the message yourself.",
-            confirmLabel = "Mark as sent",
-            onConfirm = { markAnyway = null; vm.markSent(context, r, openNext = false) },
-            onDismiss = { markAnyway = null }
-        )
-    }
     if (confirmStop) {
         ConfirmDialog(
-            title = "Stop this campaign?",
-            text = "Remaining recipients stay pending. You can retry them later from History.",
-            confirmLabel = "Stop campaign",
+            title = "Stop this broadcast?",
+            text = "People who were not reached yet stay pending. You can retry them later.",
+            confirmLabel = "Stop",
             destructive = true,
             onConfirm = { confirmStop = false; vm.stop() },
             onDismiss = { confirmStop = false }
+        )
+    }
+    if (vm.needsAccessibility) {
+        AlertDialog(
+            onDismissRequest = { vm.needsAccessibility = false },
+            title = { Text("Turn on auto-send") },
+            text = {
+                Text(
+                    "To send messages without tapping Send each time, enable \"WABridge auto-send\" in Accessibility settings " +
+                        "(under Installed or Downloaded apps), then come back. It only acts inside WhatsApp.\n\n" +
+                        "Note: WhatsApp can restrict accounts that send many messages automatically, so keep groups small and use only people who expect your messages."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { vm.needsAccessibility = false }) { Text("Cancel") } }
         )
     }
     vm.notInstalled?.let { message ->
@@ -369,20 +257,11 @@ private fun StatNumber(label: String, value: Int) {
 }
 
 @Composable
-private fun InfoBanner(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-    }
-}
-
-@Composable
-private fun RecipientStatusPill(status: String) {
-    val (bg, fg, label) = when (status) {
-        RecipientStatus.SENT -> Triple(Color(0xFFD7F0DD), Color(0xFF1B5E20), "Sent ✓")
-        RecipientStatus.SKIPPED -> Triple(Color(0xFFFFEFC7), Color(0xFF7A5200), "Skipped")
+private fun RecipientStatusPill(status: String, active: Boolean) {
+    val (bg, fg, label) = when {
+        active -> Triple(Color(0xFFD6E4FF), Color(0xFF1A3C7A), "Sending…")
+        status == RecipientStatus.SENT -> Triple(Color(0xFFD7F0DD), Color(0xFF1B5E20), "Sent ✓")
+        status == RecipientStatus.SKIPPED -> Triple(Color(0xFFFFE0DC), Color(0xFF8C1D18), "Failed")
         else -> Triple(Color(0xFFE6E3EA), Color(0xFF49454F), "Pending")
     }
     Box(Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {

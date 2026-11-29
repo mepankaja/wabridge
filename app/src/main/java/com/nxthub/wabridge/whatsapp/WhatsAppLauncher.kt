@@ -77,7 +77,7 @@ object WhatsAppLauncher {
         }
     }
 
-    private fun buildChatIntent(pkg: String, phone: String, message: String): Intent {
+    fun buildChatIntent(pkg: String, phone: String, message: String): Intent {
         val url = buildString {
             append("https://wa.me/").append(phone)
             if (message.isNotEmpty()) append("?text=").append(Uri.encode(message))

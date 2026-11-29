@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autosend_label">WABridge auto-send</string>
+    <string name="autosend_description">Lets WABridge press the Send button in WhatsApp for the broadcast you start. It only works inside WhatsApp and never reads or stores your chats.</string>
+</resources>
