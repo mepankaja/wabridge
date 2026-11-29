@@ -49,7 +49,10 @@ object ForwardFlow {
     private fun longPressLastMessage(root: AccessibilityNodeInfo, pkg: String, snippet: String): Boolean {
         // Only accept the message we just sent (matched by its text) so an older broadcast is never forwarded.
         val candidates = if (snippet.isNotBlank()) {
-            root.findAccessibilityNodeInfosByText(snippet).filter { it.className?.toString() != "android.widget.EditText" }
+            root.findAccessibilityNodeInfosByText(snippet).filter {
+                it.className?.toString() != "android.widget.EditText" &&
+                    it.text?.toString()?.contains(MetaAiFlow.PROMPT_MARK) != true
+            }
         } else {
             root.collect { it.viewIdResourceName == "$pkg:id/message_text" }
         }
@@ -79,6 +82,29 @@ object ForwardFlow {
         val row = near.filter { kotlin.math.abs(it.topOnScreen() - rowTop) < 40 }.sortedBy { it.leftOnScreen() }
         if (row.size < 2) return false
         return click(row[1])
+    }
+
+    /**
+     * Meta AI shows small buttons under its reply: copy, forward, like, dislike. Taps the forward one,
+     * by its description when it has one, otherwise as the second icon of that row.
+     */
+    private fun tapForwardUnderReply(root: AccessibilityNodeInfo, snippet: String): Boolean {
+        val reply = MetaAiFlow.replyNode(root, snippet) ?: return false
+        val replyBottom = reply.bottomOnScreen()
+        val byDesc = root.collect {
+            it.contentDescription?.toString()?.contains("forward", ignoreCase = true) == true &&
+                it.topOnScreen() >= replyBottom - 10
+        }.minByOrNull { it.topOnScreen() }
+        if (byDesc != null) return click(byDesc)
+
+        val icons = root.collect {
+            val (w, h) = it.sizeOnScreen()
+            it.isClickable && w in 1..260 && h in 1..260 &&
+                it.className?.toString() != "android.widget.EditText" &&
+                it.topOnScreen() >= replyBottom - 10 && it.topOnScreen() <= replyBottom + 320
+        }.sortedBy { it.leftOnScreen() }
+        if (icons.size >= 3) return icons[1].performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return false
     }
 
     private fun typeInSearch(root: AccessibilityNodeInfo, pkg: String, text: String): Boolean {
@@ -176,50 +202,46 @@ object ForwardFlow {
         }
     }
 
-    /** Returns true when the message was forwarded to this person. */
-    suspend fun forwardTo(
-        pkg: String, helperPhone: String, name: String, phone: String, message: String,
-        useReplyButton: Boolean = false
-    ): Boolean {
+    /** Returns true when the Meta AI reply was forwarded to this person. */
+    suspend fun forwardTo(pkg: String, name: String, phone: String, message: String): Boolean {
         val svc = AutoSendController.service ?: return false
-        val snippet = message.lineSequence().firstOrNull().orEmpty()
-            .replace(Regex("[*_~`]"), "").trim().take(20)
+        val snippet = MetaAiFlow.snippetOf(message)
         fun fail(reason: String): Boolean {
             AutoSendController.lastFailure = reason
             return false
         }
         try {
-            // 1. Open the chat with the helper account, where the message arrived as an incoming message.
+            // 1. Open the Meta AI chat, which holds the reply.
             svc.startActivity(
-                WhatsAppLauncher.buildChatIntent(pkg, helperPhone, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                WhatsAppLauncher.buildChatIntent(pkg, MetaAiFlow.NUMBER, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             delay(1800)
-            // 2 + 3. Open the Forward screen.
-            var forwardOpened = false
-            if (useReplyButton) {
-                // Meta AI: tap the Forward button shown under its reply.
-                forwardOpened = poll(7000) { clickForwardIconUnderReply(it, snippet) }
-            }
-            if (!forwardOpened) {
-                // Otherwise: long-press the message, then tap Forward (retried a few times).
-                for (attempt in 1..3) {
-                    if (!poll(6000) { longPressLastMessage(it, pkg, snippet) }) continue
+            // 2. Tap the Forward button under the reply (fallback: long-press the reply, then Forward).
+            var opened = false
+            for (attempt in 1..3) {
+                if (poll(5000) { tapForwardUnderReply(it, snippet) } && poll(3500) { isPicker(it, pkg) }) {
+                    opened = true
+                    break
+                }
+                if (poll(4000) { longPressLastMessage(it, pkg, snippet) }) {
                     delay(600)
-                    if (poll(3500) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") }) {
-                        forwardOpened = true
+                    if (poll(3000) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") } &&
+                        poll(3500) { isPicker(it, pkg) }
+                    ) {
+                        opened = true
                         break
                     }
                 }
             }
-            if (!forwardOpened) { cleanUp(svc); return fail("could not reach the Forward screen (no Forward button under the reply, and long-press did not work)") }
+            if (!opened) { cleanUp(svc); return fail("could not reach the Forward screen from the Meta AI reply") }
             delay(900)
-            // 4. Search by phone number, tick that contact; fall back to the name.
+            // 3. Search by phone number, tick that contact; fall back to the name.
             val digits = phone.filter { it.isDigit() }.takeLast(10)
             var picked = digits.length >= 7 && searchAndPick(pkg, digits, digits, name)
             if (!picked) picked = searchAndPick(pkg, name, digits, name)
             if (!picked) { cleanUp(svc); return fail("no contact found for +$phone in the forward list") }
             delay(900)
-            // 5. Make sure the contact is ticked (the Send arrow shows up), then press Send.
+            // 4. Make sure the contact is ticked (the Send arrow shows up), then press Send.
             if (!poll(2000) { findSendButton(it, pkg) != null }) {
                 poll(2000) { tickCircle(it, pkg) }
                 delay(700)

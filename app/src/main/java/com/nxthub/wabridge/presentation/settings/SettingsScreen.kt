@@ -142,49 +142,6 @@ fun SettingsScreen(nav: NavHostController, snackbar: SnackbarHostState, onLogout
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            SettingsCard("Send as forwarded") {
-                Text(
-                    "WhatsApp shows the \"Forwarded\" label only on messages that are not your own. So WABridge sends the message from your other WhatsApp app to this one first, then forwards it. This needs both WhatsApp and WhatsApp Business installed, each with its own number.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                var metaAi by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.useMetaAi(context)) }
-                SwitchRow(
-                    "Use Meta AI (experimental)",
-                    "No second WhatsApp needed. Meta AI repeats your message and that reply is forwarded. If its wording differs even slightly, nothing is forwarded.",
-                    metaAi
-                ) { v ->
-                    metaAi = v
-                    com.nxthub.wabridge.autosend.ForwardPrefs.setUseMetaAi(context, v)
-                }
-                if (!metaAi) {
-                var main by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.mainRaw(context)) }
-                OutlinedTextField(
-                    value = main,
-                    onValueChange = { value ->
-                        main = value.filter { ch -> ch.isDigit() }.take(15)
-                        com.nxthub.wabridge.autosend.ForwardPrefs.saveMain(context, main, settings.defaultCountryCode)
-                    },
-                    label = { Text("Number of the app selected above") },
-                    supportingText = { Text("The number registered in the WhatsApp app chosen in \"WhatsApp application\". It forwards to everyone.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                var helper by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.helperRaw(context)) }
-                OutlinedTextField(
-                    value = helper,
-                    onValueChange = { value ->
-                        helper = value.filter { ch -> ch.isDigit() }.take(15)
-                        com.nxthub.wabridge.autosend.ForwardPrefs.saveHelper(context, helper, settings.defaultCountryCode)
-                    },
-                    label = { Text("Number of the other WhatsApp app") },
-                    supportingText = { Text("The number registered in the other app (e.g. WhatsApp Business). It sends the message first.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                }
-            }
             SettingsCard("Theme") {
                 RadioRow("Light", null, settings.themePref == ThemePref.LIGHT) { vm.update { it.copy(themePref = ThemePref.LIGHT) } }
                 RadioRow("Dark", null, settings.themePref == ThemePref.DARK) { vm.update { it.copy(themePref = ThemePref.DARK) } }

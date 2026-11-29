@@ -13,7 +13,7 @@ object MetaAiFlow {
     /** Phone number of the Meta AI chat inside WhatsApp. */
     const val NUMBER = "13135550002"
 
-    private const val PROMPT_MARK = "Repeat the text below"
+    const val PROMPT_MARK = "Repeat the text below"
 
     private fun normalize(text: String): String =
         text.filter { !it.isWhitespace() && it !in "*_~\"'“”‘’`" }
@@ -52,7 +52,7 @@ object MetaAiFlow {
     }
 
     /** The lowest bubble that holds the message text but is not our own request. */
-    private fun replyNode(root: AccessibilityNodeInfo, snippet: String): AccessibilityNodeInfo? =
+    fun replyNode(root: AccessibilityNodeInfo, snippet: String): AccessibilityNodeInfo? =
         root.findAccessibilityNodeInfosByText(snippet)
             .filter {
                 it.className?.toString() != "android.widget.EditText" &&

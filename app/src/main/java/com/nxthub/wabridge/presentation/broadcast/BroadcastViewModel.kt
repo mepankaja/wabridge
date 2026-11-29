@@ -271,10 +271,6 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
             return
         }
         val forward = ui.value.forward
-        if (forward && !com.nxthub.wabridge.autosend.ForwardPrefs.isReady(repo.appContext)) {
-            say("Set both WhatsApp numbers in Settings to send as forwarded.")
-            return
-        }
         viewModelScope.launch {
             update { it.copy(busy = true) }
             val id = repo.createCampaign(buildCampaign(CampaignStatus.IN_PROGRESS, null), list, emptyList())
