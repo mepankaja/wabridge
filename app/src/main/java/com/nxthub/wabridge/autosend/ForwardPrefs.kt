@@ -2,26 +2,41 @@ package com.nxthub.wabridge.autosend
 
 import android.content.Context
 
-/** Small preferences for the "send as forwarded" feature (kept out of the database on purpose). */
+/**
+ * Settings for "Send as forwarded".
+ *
+ * WhatsApp only adds the "Forwarded" label to messages that are NOT your own outgoing messages, so the
+ * message has to arrive from another account first. That is done with a second WhatsApp app on the
+ * same phone (WhatsApp + WhatsApp Business), each with its own number:
+ *  - main number:   the number of the WhatsApp app selected in Settings (it forwards to everyone)
+ *  - helper number: the number of the other WhatsApp app (it sends the message to the main one)
+ */
 object ForwardPrefs {
     private const val PREFS = "wabridge_forward"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Digits exactly as the user typed them. */
-    fun ownerRaw(context: Context): String = prefs(context).getString("owner_raw", "").orEmpty()
+    fun mainRaw(context: Context): String = prefs(context).getString("main_raw", "").orEmpty()
+    fun helperRaw(context: Context): String = prefs(context).getString("helper_raw", "").orEmpty()
 
-    fun saveOwner(context: Context, raw: String, defaultCountryCode: String) {
-        prefs(context).edit().putString("owner_raw", raw).putString("owner_cc", defaultCountryCode).apply()
+    fun saveMain(context: Context, raw: String, defaultCountryCode: String) {
+        prefs(context).edit().putString("main_raw", raw).putString("main_cc", defaultCountryCode).apply()
     }
 
-    /** Owner number with country code, or null when none was set. */
-    fun ownerPhone(context: Context): String? {
-        val raw = ownerRaw(context)
+    fun saveHelper(context: Context, raw: String, defaultCountryCode: String) {
+        prefs(context).edit().putString("helper_raw", raw).putString("helper_cc", defaultCountryCode).apply()
+    }
+
+    private fun full(context: Context, rawKey: String, ccKey: String): String? {
+        val raw = prefs(context).getString(rawKey, "").orEmpty()
         if (raw.isBlank()) return null
-        val cc = prefs(context).getString("owner_cc", "91").orEmpty()
+        val cc = prefs(context).getString(ccKey, "91").orEmpty()
         return if (raw.length <= 10) cc + raw else raw
     }
+
+    fun mainPhone(context: Context): String? = full(context, "main_raw", "main_cc")
+    fun helperPhone(context: Context): String? = full(context, "helper_raw", "helper_cc")
+    fun isReady(context: Context): Boolean = mainPhone(context) != null && helperPhone(context) != null
 
     fun setForward(context: Context, campaignId: Long, value: Boolean) {
         prefs(context).edit().putBoolean("fwd_$campaignId", value).apply()

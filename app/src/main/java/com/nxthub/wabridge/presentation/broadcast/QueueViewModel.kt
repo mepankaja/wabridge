@@ -67,10 +67,18 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
         }
         val appContext = context.applicationContext
         val forward = ForwardPrefs.isForward(appContext, campaignId)
-        val owner = ForwardPrefs.ownerPhone(appContext)
-        if (forward && owner == null) {
-            _messages.tryEmit("Set the owner number in Settings first.")
-            return
+        val helperNumber = ForwardPrefs.helperPhone(appContext)
+        val mainNumber = ForwardPrefs.mainPhone(appContext)
+        val helperPkg = if (pkg == WhatsAppLauncher.PKG_WHATSAPP) WhatsAppLauncher.PKG_BUSINESS else WhatsAppLauncher.PKG_WHATSAPP
+        if (forward) {
+            if (helperNumber == null || mainNumber == null) {
+                _messages.tryEmit("Set both WhatsApp numbers in Settings first.")
+                return
+            }
+            if (!WhatsAppLauncher.isInstalled(appContext, helperPkg)) {
+                _messages.tryEmit("Send as forwarded needs both WhatsApp and WhatsApp Business installed.")
+                return
+            }
         }
         job = viewModelScope.launch {
             running = true
@@ -81,23 +89,24 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
             try {
                 val queue = recipients.value.filter { it.status == RecipientStatus.PENDING }
                 val template = campaign.value?.campaign?.message.orEmpty()
-                if (forward && owner != null) {
-                    // Send the message once to the owner, then forward that message to everyone.
-                    currentName = "owner"
-                    val generic = MessageFormatter.personalize(template, "there", "", "")
-                    if (!AutoSendController.sendTo(pkg, owner, generic)) {
-                        _messages.tryEmit("Could not send the message to the owner chat.")
+                val generic = MessageFormatter.personalize(template, "there", "", "")
+                if (forward && helperNumber != null && mainNumber != null) {
+                    // The other WhatsApp app sends the message to this one, so it arrives as an incoming message.
+                    currentName = "other WhatsApp"
+                    if (!AutoSendController.sendTo(helperPkg, mainNumber, generic)) {
+                        _messages.tryEmit("Could not send the message from the other WhatsApp. Check both numbers in Settings.")
                         repo.setCampaignStatus(campaignId, CampaignStatus.PAUSED)
                         return@launch
                     }
-                    delay(1500)
+                    delay(3500) // give it time to be delivered
                 }
                 for (r in queue) {
                     if (!isActive()) break
                     currentName = r.name
-                    val ok = if (forward && owner != null) {
-                        if (r.phone.takeLast(10) == owner.takeLast(10)) true
-                        else ForwardFlow.forwardTo(pkg, owner, r.name, r.phone, template)
+                    val ok = if (forward && helperNumber != null && mainNumber != null) {
+                        val last10 = r.phone.takeLast(10)
+                        if (last10 == helperNumber.takeLast(10) || last10 == mainNumber.takeLast(10)) true
+                        else ForwardFlow.forwardTo(pkg, helperNumber, r.name, r.phone, generic)
                     } else {
                         AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
                     }

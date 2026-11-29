@@ -142,16 +142,33 @@ fun SettingsScreen(nav: NavHostController, snackbar: SnackbarHostState, onLogout
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            SettingsCard("Owner / admin number") {
-                var owner by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.ownerRaw(context)) }
+            SettingsCard("Send as forwarded") {
+                Text(
+                    "WhatsApp shows the \"Forwarded\" label only on messages that are not your own. So WABridge sends the message from your other WhatsApp app to this one first, then forwards it. This needs both WhatsApp and WhatsApp Business installed, each with its own number.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                var main by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.mainRaw(context)) }
                 OutlinedTextField(
-                    value = owner,
+                    value = main,
                     onValueChange = { value ->
-                        owner = value.filter { ch -> ch.isDigit() }.take(15)
-                        com.nxthub.wabridge.autosend.ForwardPrefs.saveOwner(context, owner, settings.defaultCountryCode)
+                        main = value.filter { ch -> ch.isDigit() }.take(15)
+                        com.nxthub.wabridge.autosend.ForwardPrefs.saveMain(context, main, settings.defaultCountryCode)
                     },
-                    label = { Text("Owner number") },
-                    supportingText = { Text("Used by \"Send as forwarded\": the message goes to this chat first, then is forwarded to everyone. The number must be on WhatsApp.") },
+                    label = { Text("Number of the app selected above") },
+                    supportingText = { Text("The number registered in the WhatsApp app chosen in \"WhatsApp application\". It forwards to everyone.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                var helper by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.helperRaw(context)) }
+                OutlinedTextField(
+                    value = helper,
+                    onValueChange = { value ->
+                        helper = value.filter { ch -> ch.isDigit() }.take(15)
+                        com.nxthub.wabridge.autosend.ForwardPrefs.saveHelper(context, helper, settings.defaultCountryCode)
+                    },
+                    label = { Text("Number of the other WhatsApp app") },
+                    supportingText = { Text("The number registered in the other app (e.g. WhatsApp Business). It sends the message first.") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()

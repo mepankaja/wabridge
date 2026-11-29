@@ -271,8 +271,8 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
             return
         }
         val forward = ui.value.forward
-        if (forward && com.nxthub.wabridge.autosend.ForwardPrefs.ownerPhone(repo.appContext) == null) {
-            say("Set the owner number in Settings to send as forwarded.")
+        if (forward && !com.nxthub.wabridge.autosend.ForwardPrefs.isReady(repo.appContext)) {
+            say("Set both WhatsApp numbers in Settings to send as forwarded.")
             return
         }
         viewModelScope.launch {

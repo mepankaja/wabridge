@@ -222,20 +222,19 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
                         Column(Modifier.weight(1f)) {
                             Text("Send as forwarded", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Sends the message to the owner number first, then forwards it to each person so WhatsApp shows \"Forwarded\". {name} is not personalized.",
+                                "Your other WhatsApp (e.g. WhatsApp Business) sends the message to this one, then it is forwarded to each person so WhatsApp shows \"Forwarded\". {name} is not personalized.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(checked = state.forward, onCheckedChange = vm::setForward)
                     }
                     if (state.forward) {
-                        val owner = com.nxthub.wabridge.autosend.ForwardPrefs.ownerPhone(context)
-                        if (owner == null) {
+                        if (!com.nxthub.wabridge.autosend.ForwardPrefs.isReady(context)) {
                             OutlinedButton(onClick = { nav.navigate(Routes.SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Set owner number in Settings")
+                                Text("Set the two WhatsApp numbers in Settings")
                             }
                         } else {
-                            Text("Owner number: +$owner (change in Settings)", style = MaterialTheme.typography.bodySmall)
+                            Text("Needs WhatsApp and WhatsApp Business installed (numbers saved in Settings).", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

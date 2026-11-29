@@ -9,7 +9,7 @@ import com.nxthub.wabridge.whatsapp.WhatsAppLauncher
 import kotlinx.coroutines.delay
 
 /**
- * "Send as forwarded" only. Forwards the last message of the owner's chat to one person through
+ * "Send as forwarded" only. Forwards the message received from the helper account to one person through
  * WhatsApp's own Forward screens, so the recipient sees the "Forwarded" label.
  * Normal sending does not use this file.
  */
@@ -47,9 +47,12 @@ object ForwardFlow {
             root.findAccessibilityNodeInfosByText("Frequently contacted").isNotEmpty()
 
     private fun longPressLastMessage(root: AccessibilityNodeInfo, pkg: String, snippet: String): Boolean {
-        val bySnippet = if (snippet.isNotBlank()) root.findAccessibilityNodeInfosByText(snippet) else emptyList()
-        val candidates = bySnippet.filter { it.className?.toString() != "android.widget.EditText" }
-            .ifEmpty { root.collect { it.viewIdResourceName == "$pkg:id/message_text" } }
+        // Only accept the message we just sent (matched by its text) so an older broadcast is never forwarded.
+        val candidates = if (snippet.isNotBlank()) {
+            root.findAccessibilityNodeInfosByText(snippet).filter { it.className?.toString() != "android.widget.EditText" }
+        } else {
+            root.collect { it.viewIdResourceName == "$pkg:id/message_text" }
+        }
         val last = candidates.maxByOrNull { it.bottomOnScreen() } ?: return false
         val target = last.longClickableSelfOrParent() ?: last
         return target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
@@ -151,7 +154,7 @@ object ForwardFlow {
     }
 
     /** Returns true when the message was forwarded to this person. */
-    suspend fun forwardTo(pkg: String, ownerPhone: String, name: String, phone: String, message: String): Boolean {
+    suspend fun forwardTo(pkg: String, helperPhone: String, name: String, phone: String, message: String): Boolean {
         val svc = AutoSendController.service ?: return false
         val snippet = message.lineSequence().firstOrNull().orEmpty()
             .replace(Regex("[*_~`]"), "").trim().take(20)
@@ -160,9 +163,9 @@ object ForwardFlow {
             return false
         }
         try {
-            // 1. Open the owner's chat.
+            // 1. Open the chat with the helper account, where the message arrived as an incoming message.
             svc.startActivity(
-                WhatsAppLauncher.buildChatIntent(pkg, ownerPhone, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                WhatsAppLauncher.buildChatIntent(pkg, helperPhone, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             delay(1800)
             // 2 + 3. Long-press the last message, then tap Forward (retry the long-press a few times).
