@@ -14,8 +14,6 @@ import kotlinx.coroutines.delay
  */
 object ForwardFlow {
 
-    private enum class Pick { DONE, NOT_FOUND, AMBIGUOUS }
-
     private suspend fun poll(timeoutMs: Long, step: (AccessibilityNodeInfo) -> Boolean): Boolean {
         val svc = AutoSendController.service ?: return false
         val end = SystemClock.elapsedRealtime() + timeoutMs
@@ -67,35 +65,26 @@ object ForwardFlow {
         return edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    private suspend fun pickByName(pkg: String, name: String): Pick {
-        var result = Pick.NOT_FOUND
-        poll(3500) { root ->
-            val rows = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
-            val exact = rows.filter { it.text?.toString()?.trim().equals(name.trim(), ignoreCase = true) }
-            when {
-                exact.size == 1 -> {
-                    val ok = exact[0].clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-                    result = if (ok) Pick.DONE else Pick.NOT_FOUND
-                    true
-                }
-                exact.size > 1 -> { result = Pick.AMBIGUOUS; true }
-                else -> false
-            }
+    /** Clicks the first search result in the forward picker. */
+    private fun clickFirstResult(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        val rows = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
+        val first = rows.minByOrNull { it.topOnScreen() }
+        if (first != null) {
+            return first.clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }
-        return result
+        // Fallback when view ids differ: first child of the results list.
+        val list = root.collect {
+            val c = it.className?.toString().orEmpty()
+            c.endsWith("RecyclerView") || c.endsWith("ListView")
+        }.firstOrNull() ?: return false
+        val child = list.getChild(0) ?: return false
+        return (child.clickableSelfOrParent() ?: child).performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    private suspend fun pickByNumber(pkg: String): Pick {
-        var result = Pick.NOT_FOUND
-        poll(3500) { root ->
-            val rows = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
-            if (rows.size == 1) {
-                val ok = rows[0].clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-                result = if (ok) Pick.DONE else Pick.NOT_FOUND
-                true
-            } else false
-        }
-        return result
+    private suspend fun searchAndPick(pkg: String, query: String): Boolean {
+        if (!poll(6000) { typeInSearch(it, pkg, query) }) return false
+        delay(1300) // let the list filter before choosing
+        return poll(3500) { clickFirstResult(it, pkg) }
     }
 
     private suspend fun cleanUp(svc: AccessibilityService) {
@@ -110,38 +99,42 @@ object ForwardFlow {
         val svc = AutoSendController.service ?: return false
         val snippet = message.lineSequence().firstOrNull().orEmpty()
             .replace(Regex("[*_~`]"), "").trim().take(20)
+        fun fail(reason: String): Boolean {
+            AutoSendController.lastFailure = reason
+            return false
+        }
         try {
             // 1. Open the owner's chat.
             svc.startActivity(
                 WhatsAppLauncher.buildChatIntent(pkg, ownerPhone, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-            delay(1500)
-            // 2. Long-press the last message (the one just sent to the owner).
-            if (!poll(8000) { longPressLastMessage(it, pkg, snippet) }) { cleanUp(svc); return false }
-            delay(500)
-            // 3. Tap Forward.
-            if (!poll(5000) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") }) { cleanUp(svc); return false }
-            delay(800)
-            // 4. Search for the person by name and pick the one exact match.
-            if (!poll(6000) { typeInSearch(it, pkg, name) }) { cleanUp(svc); return false }
-            delay(1000)
-            var pick = pickByName(pkg, name)
-            if (pick == Pick.NOT_FOUND) {
-                // Fall back to the phone number, which is unique.
-                val digits = phone.filter { it.isDigit() }.takeLast(10)
-                if (digits.length >= 7 && poll(4000) { typeInSearch(it, pkg, digits) }) {
-                    delay(1000)
-                    pick = pickByNumber(pkg)
+            delay(1800)
+            // 2 + 3. Long-press the last message, then tap Forward (retry the long-press a few times).
+            var forwardOpened = false
+            for (attempt in 1..3) {
+                if (!poll(6000) { longPressLastMessage(it, pkg, snippet) }) continue
+                delay(600)
+                if (poll(3500) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") }) {
+                    forwardOpened = true
+                    break
                 }
             }
-            if (pick != Pick.DONE) { cleanUp(svc); return false }
+            if (!forwardOpened) { cleanUp(svc); return fail("could not long-press the message and reach Forward") }
+            delay(900)
+            // 4. Search by phone number and choose the first result; fall back to the name.
+            val digits = phone.filter { it.isDigit() }.takeLast(10)
+            var picked = digits.length >= 7 && searchAndPick(pkg, digits)
+            if (!picked) picked = searchAndPick(pkg, name)
+            if (!picked) { cleanUp(svc); return fail("no contact found for +$phone in the forward list") }
             // 5. Press Send in the picker.
-            if (!poll(5000) { clickByIdOrDesc(it, "$pkg:id/send", "Send") }) { cleanUp(svc); return false }
+            if (!poll(5000) { clickByIdOrDesc(it, "$pkg:id/send", "Send") }) {
+                cleanUp(svc); return fail("Send button not found after choosing the contact")
+            }
             delay(1800)
             return true
         } catch (e: Exception) {
             cleanUp(svc)
-            return false
+            return fail("unexpected error: ${e.message}")
         }
     }
 }

@@ -29,3 +29,9 @@ internal fun AccessibilityNodeInfo.bottomOnScreen(): Int {
     getBoundsInScreen(r)
     return r.bottom
 }
+
+internal fun AccessibilityNodeInfo.topOnScreen(): Int {
+    val r = Rect()
+    getBoundsInScreen(r)
+    return r.top
+}

@@ -13,6 +13,9 @@ object AutoSendController {
     @Volatile var service: AutoSendService? = null
     @Volatile var waiting: CompletableDeferred<Boolean>? = null
 
+    /** Short reason for the last failed forward, shown to the user. */
+    @Volatile var lastFailure: String = ""
+
     /** Campaign that should start sending as soon as its screen opens. */
     @Volatile var autoStartCampaignId: Long = -1L
 

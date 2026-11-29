@@ -101,6 +101,10 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
                     } else {
                         AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
                     }
+                    if (!ok && forward && AutoSendController.lastFailure.isNotEmpty()) {
+                        _messages.tryEmit("${r.name}: ${AutoSendController.lastFailure}")
+                        AutoSendController.lastFailure = ""
+                    }
                     repo.setRecipientStatus(r.id, if (ok) RecipientStatus.SENT else RecipientStatus.SKIPPED)
                     delay(2000)
                 }
