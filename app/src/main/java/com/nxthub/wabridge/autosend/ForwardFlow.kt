@@ -9,7 +9,7 @@ import com.nxthub.wabridge.whatsapp.WhatsAppLauncher
 import kotlinx.coroutines.delay
 
 /**
- * "Send as forwarded" only. Forwards the message received from the helper account to one person through
+ * "Send as forwarded" only. Forwards the Meta AI reply to one person through
  * WhatsApp's own Forward screens, so the recipient sees the "Forwarded" label.
  * Normal sending does not use this file.
  */
@@ -59,29 +59,6 @@ object ForwardFlow {
         val last = candidates.maxByOrNull { it.bottomOnScreen() } ?: return false
         val target = last.longClickableSelfOrParent() ?: last
         return target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
-    }
-
-    /** Meta AI shows small buttons under its reply (copy, forward, like, dislike). Taps the latest Forward one. */
-    private fun clickForwardIconUnderReply(root: AccessibilityNodeInfo, snippet: String): Boolean {
-        // 1. By its description: the lowest "Forward" button on screen belongs to the latest reply.
-        val byDesc = root.collect { it.contentDescription?.toString().equals("Forward", ignoreCase = true) }
-            .maxByOrNull { it.bottomOnScreen() }
-        if (byDesc != null && click(byDesc)) return true
-        // 2. By position: the second button in the row of buttons right under the reply.
-        if (snippet.isBlank()) return false
-        val reply = root.findAccessibilityNodeInfosByText(snippet)
-            .filter {
-                it.className?.toString() != "android.widget.EditText" &&
-                    it.text?.toString()?.contains("Repeat the text below") != true
-            }
-            .maxByOrNull { it.bottomOnScreen() } ?: return false
-        val below = reply.bottomOnScreen()
-        val near = root.collect { it.isClickable && it.topOnScreen() >= below - 10 && it.topOnScreen() - below < 450 }
-        if (near.size < 2) return false
-        val rowTop = near.minOf { it.topOnScreen() }
-        val row = near.filter { kotlin.math.abs(it.topOnScreen() - rowTop) < 40 }.sortedBy { it.leftOnScreen() }
-        if (row.size < 2) return false
-        return click(row[1])
     }
 
     /**
