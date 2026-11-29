@@ -20,18 +20,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Decode signing key
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: wabridge
+        run: gradle assembleRelease --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk WABridge-debug.apk
+        run: cp app/build/outputs/apk/release/app-release.apk WABridge.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: WABridge-debug-apk
-          path: WABridge-debug.apk
+          name: WABridge-apk
+          path: WABridge.apk
       - name: Publish to rolling release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: debug-latest
-          name: WABridge debug build (latest)
-          prerelease: true
-          files: WABridge-debug.apk
+          tag_name: latest
+          name: WABridge (latest)
+          files: WABridge.apk
