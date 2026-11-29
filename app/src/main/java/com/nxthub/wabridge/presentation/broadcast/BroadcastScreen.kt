@@ -222,7 +222,7 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
                         Column(Modifier.weight(1f)) {
                             Text("Send as forwarded", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Your other WhatsApp (e.g. WhatsApp Business) sends the message to this one, then it is forwarded to each person so WhatsApp shows \"Forwarded\". {name} is not personalized.",
+                                "The message first reaches your WhatsApp from another source (Meta AI or your other WhatsApp app, set in Settings), then it is forwarded to each person so WhatsApp shows \"Forwarded\". {name} is not personalized.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -231,10 +231,10 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
                     if (state.forward) {
                         if (!com.nxthub.wabridge.autosend.ForwardPrefs.isReady(context)) {
                             OutlinedButton(onClick = { nav.navigate(Routes.SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Set the two WhatsApp numbers in Settings")
+                                Text("Choose the source in Settings")
                             }
                         } else {
-                            Text("Needs WhatsApp and WhatsApp Business installed (numbers saved in Settings).", style = MaterialTheme.typography.bodySmall)
+                            Text("Source is set in Settings.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

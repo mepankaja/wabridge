@@ -36,7 +36,13 @@ object ForwardPrefs {
 
     fun mainPhone(context: Context): String? = full(context, "main_raw", "main_cc")
     fun helperPhone(context: Context): String? = full(context, "helper_raw", "helper_cc")
-    fun isReady(context: Context): Boolean = mainPhone(context) != null && helperPhone(context) != null
+    fun useMetaAi(context: Context): Boolean = prefs(context).getBoolean("use_meta_ai", false)
+    fun setUseMetaAi(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("use_meta_ai", value).apply()
+    }
+
+    fun isReady(context: Context): Boolean =
+        useMetaAi(context) || (mainPhone(context) != null && helperPhone(context) != null)
 
     fun setForward(context: Context, campaignId: Long, value: Boolean) {
         prefs(context).edit().putBoolean("fwd_$campaignId", value).apply()
