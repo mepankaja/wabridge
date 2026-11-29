@@ -58,6 +58,29 @@ object ForwardFlow {
         return target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
     }
 
+    /** Meta AI shows small buttons under its reply (copy, forward, like, dislike). Taps the latest Forward one. */
+    private fun clickForwardIconUnderReply(root: AccessibilityNodeInfo, snippet: String): Boolean {
+        // 1. By its description: the lowest "Forward" button on screen belongs to the latest reply.
+        val byDesc = root.collect { it.contentDescription?.toString().equals("Forward", ignoreCase = true) }
+            .maxByOrNull { it.bottomOnScreen() }
+        if (byDesc != null && click(byDesc)) return true
+        // 2. By position: the second button in the row of buttons right under the reply.
+        if (snippet.isBlank()) return false
+        val reply = root.findAccessibilityNodeInfosByText(snippet)
+            .filter {
+                it.className?.toString() != "android.widget.EditText" &&
+                    it.text?.toString()?.contains("Repeat the text below") != true
+            }
+            .maxByOrNull { it.bottomOnScreen() } ?: return false
+        val below = reply.bottomOnScreen()
+        val near = root.collect { it.isClickable && it.topOnScreen() >= below - 10 && it.topOnScreen() - below < 450 }
+        if (near.size < 2) return false
+        val rowTop = near.minOf { it.topOnScreen() }
+        val row = near.filter { kotlin.math.abs(it.topOnScreen() - rowTop) < 40 }.sortedBy { it.leftOnScreen() }
+        if (row.size < 2) return false
+        return click(row[1])
+    }
+
     private fun typeInSearch(root: AccessibilityNodeInfo, pkg: String, text: String): Boolean {
         if (!isPicker(root, pkg)) return false
         val edit = root.collect {
@@ -154,7 +177,10 @@ object ForwardFlow {
     }
 
     /** Returns true when the message was forwarded to this person. */
-    suspend fun forwardTo(pkg: String, helperPhone: String, name: String, phone: String, message: String): Boolean {
+    suspend fun forwardTo(
+        pkg: String, helperPhone: String, name: String, phone: String, message: String,
+        useReplyButton: Boolean = false
+    ): Boolean {
         val svc = AutoSendController.service ?: return false
         val snippet = message.lineSequence().firstOrNull().orEmpty()
             .replace(Regex("[*_~`]"), "").trim().take(20)
@@ -168,17 +194,24 @@ object ForwardFlow {
                 WhatsAppLauncher.buildChatIntent(pkg, helperPhone, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             delay(1800)
-            // 2 + 3. Long-press the last message, then tap Forward (retry the long-press a few times).
+            // 2 + 3. Open the Forward screen.
             var forwardOpened = false
-            for (attempt in 1..3) {
-                if (!poll(6000) { longPressLastMessage(it, pkg, snippet) }) continue
-                delay(600)
-                if (poll(3500) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") }) {
-                    forwardOpened = true
-                    break
+            if (useReplyButton) {
+                // Meta AI: tap the Forward button shown under its reply.
+                forwardOpened = poll(7000) { clickForwardIconUnderReply(it, snippet) }
+            }
+            if (!forwardOpened) {
+                // Otherwise: long-press the message, then tap Forward (retried a few times).
+                for (attempt in 1..3) {
+                    if (!poll(6000) { longPressLastMessage(it, pkg, snippet) }) continue
+                    delay(600)
+                    if (poll(3500) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") }) {
+                        forwardOpened = true
+                        break
+                    }
                 }
             }
-            if (!forwardOpened) { cleanUp(svc); return fail("could not long-press the message and reach Forward") }
+            if (!forwardOpened) { cleanUp(svc); return fail("could not reach the Forward screen (no Forward button under the reply, and long-press did not work)") }
             delay(900)
             // 4. Search by phone number, tick that contact; fall back to the name.
             val digits = phone.filter { it.isDigit() }.takeLast(10)

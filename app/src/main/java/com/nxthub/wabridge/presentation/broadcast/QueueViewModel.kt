@@ -123,7 +123,7 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
                         val isOwnAccount = !metaAi && helperNumber != null && mainNumber != null &&
                             (last10 == helperNumber.takeLast(10) || last10 == mainNumber.takeLast(10))
                         if (isOwnAccount) true
-                        else ForwardFlow.forwardTo(pkg, sourceChat, r.name, r.phone, generic)
+                        else ForwardFlow.forwardTo(pkg, sourceChat, r.name, r.phone, generic, useReplyButton = metaAi)
                     } else {
                         AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
                     }
