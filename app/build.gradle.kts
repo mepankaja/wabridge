@@ -12,8 +12,8 @@ android {
         applicationId = "com.nxthub.wabridge"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.2"
     }
 
     signingConfigs {

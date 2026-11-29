@@ -1,11 +1,11 @@
 package com.nxthub.wabridge.autosend
 
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import com.nxthub.wabridge.whatsapp.WhatsAppLauncher
-import android.accessibilityservice.AccessibilityService
-import android.content.Intent
 import kotlinx.coroutines.delay
 
 /**
@@ -26,6 +26,9 @@ object ForwardFlow {
         return false
     }
 
+    private fun clickNode(node: AccessibilityNodeInfo?): Boolean =
+        node?.clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: (node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false)
+
     private fun clickByIdOrDesc(root: AccessibilityNodeInfo, id: String, desc: String): Boolean {
         root.findAccessibilityNodeInfosByViewId(id).firstOrNull()?.clickableSelfOrParent()?.let {
             if (it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
@@ -34,12 +37,14 @@ object ForwardFlow {
             n.contentDescription?.toString().equals(desc, ignoreCase = true) ||
                 (n.isClickable && n.text?.toString().equals(desc, ignoreCase = true))
         }.firstOrNull()
-        return byDesc?.clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+        return clickNode(byDesc)
     }
 
     private fun isPicker(root: AccessibilityNodeInfo, pkg: String): Boolean =
         root.findAccessibilityNodeInfosByViewId("$pkg:id/contactpicker_row_name").isNotEmpty() ||
-            root.findAccessibilityNodeInfosByText("Forward to").isNotEmpty()
+            root.findAccessibilityNodeInfosByText("Forward to").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Frequently contacted").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Recent chats").isNotEmpty()
 
     private fun longPressLastMessage(root: AccessibilityNodeInfo, pkg: String, snippet: String): Boolean {
         val bySnippet = if (snippet.isNotBlank()) root.findAccessibilityNodeInfosByText(snippet) else emptyList()
@@ -65,26 +70,72 @@ object ForwardFlow {
         return edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    /** Clicks the first search result in the forward picker. */
-    private fun clickFirstResult(root: AccessibilityNodeInfo, pkg: String): Boolean {
-        val rows = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
-        val first = rows.minByOrNull { it.topOnScreen() }
-        if (first != null) {
-            return first.clickableSelfOrParent()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    /**
+     * Finds the search result and taps it so the selection circle is ticked.
+     * Matches by the phone number shown in the row (or the exact contact name), never by a header.
+     */
+    private fun selectResult(root: AccessibilityNodeInfo, pkg: String, digits: String, name: String): Boolean {
+        val textNodes = root.collect { n ->
+            val t = n.text?.toString()
+            t != null && !n.isEditable && n.className?.toString() != "android.widget.EditText"
         }
-        // Fallback when view ids differ: first child of the results list.
+        val match = textNodes.filter { n ->
+            val t = n.text.toString()
+            val d = t.filter { it.isDigit() }
+            (digits.length >= 7 && d.length >= digits.length && d.endsWith(digits)) ||
+                (name.isNotBlank() && t.trim().equals(name.trim(), ignoreCase = true))
+        }.minByOrNull { it.topOnScreen() }
+        if (match != null) return clickNode(match)
+
+        // Fallback: the first real row (never a section header) in the results.
+        val byId = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
+            .minByOrNull { it.topOnScreen() }
+        if (byId != null) return clickNode(byId)
         val list = root.collect {
             val c = it.className?.toString().orEmpty()
             c.endsWith("RecyclerView") || c.endsWith("ListView")
         }.firstOrNull() ?: return false
-        val child = list.getChild(0) ?: return false
-        return (child.clickableSelfOrParent() ?: child).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        for (i in 0 until list.childCount) {
+            val child = list.getChild(i) ?: continue
+            if (child.isClickable) return child.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        return false
     }
 
-    private suspend fun searchAndPick(pkg: String, query: String): Boolean {
-        if (!poll(6000) { typeInSearch(it, pkg, query) }) return false
-        delay(1300) // let the list filter before choosing
-        return poll(3500) { clickFirstResult(it, pkg) }
+    /** The green Send arrow that appears at the bottom once someone is selected. */
+    private fun findSend(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
+        root.findAccessibilityNodeInfosByViewId("$pkg:id/send").firstOrNull()?.let { return it }
+        val nodes = root.collect { n ->
+            val id = n.viewIdResourceName.orEmpty()
+            val desc = n.contentDescription?.toString().orEmpty()
+            val cls = n.className?.toString().orEmpty()
+            desc.equals("Send", ignoreCase = true) ||
+                (n.isClickable && desc.startsWith("Send", ignoreCase = true)) ||
+                id.endsWith("/send") || id.endsWith("send_btn") || id.endsWith("/fab") ||
+                cls.endsWith("FloatingActionButton")
+        }
+        return nodes.maxByOrNull { it.bottomOnScreen() }
+    }
+
+    /** Taps the selection circle of the first result, for builds where tapping the row does not tick it. */
+    private fun tickCircle(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        val circle = root.collect { n ->
+            val cls = n.className?.toString().orEmpty()
+            val id = n.viewIdResourceName.orEmpty()
+            cls.endsWith("CheckBox") || cls.endsWith("RadioButton") ||
+                id.contains("check", ignoreCase = true) || id.contains("select", ignoreCase = true)
+        }.minByOrNull { it.topOnScreen() } ?: return false
+        return clickNode(circle)
+    }
+
+    private fun describeScreen(root: AccessibilityNodeInfo?): String {
+        if (root == null) return "no screen"
+        val items = root.collect { it.isClickable }.map { n ->
+            val id = n.viewIdResourceName?.substringAfter(":id/").orEmpty()
+            val d = n.contentDescription?.toString().orEmpty().take(14)
+            if (id.isNotEmpty()) id + (if (d.isNotEmpty()) "($d)" else "") else d
+        }.filter { it.isNotEmpty() }.distinct().take(10)
+        return items.joinToString(", ").take(180)
     }
 
     private suspend fun cleanUp(svc: AccessibilityService) {
@@ -92,6 +143,12 @@ object ForwardFlow {
             svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(350)
         }
+    }
+
+    private suspend fun searchAndSelect(pkg: String, query: String, digits: String, name: String): Boolean {
+        if (!poll(6000) { typeInSearch(it, pkg, query) }) return false
+        delay(1300) // let the list filter before choosing
+        return poll(3500) { selectResult(it, pkg, digits, name) }
     }
 
     /** Returns true when the message was forwarded to this person. */
@@ -121,14 +178,25 @@ object ForwardFlow {
             }
             if (!forwardOpened) { cleanUp(svc); return fail("could not long-press the message and reach Forward") }
             delay(900)
-            // 4. Search by phone number and choose the first result; fall back to the name.
+            // 4. Search by phone number, tick the matching result; fall back to the name.
             val digits = phone.filter { it.isDigit() }.takeLast(10)
-            var picked = digits.length >= 7 && searchAndPick(pkg, digits)
-            if (!picked) picked = searchAndPick(pkg, name)
+            var picked = digits.length >= 7 && searchAndSelect(pkg, digits, digits, name)
+            if (!picked) picked = searchAndSelect(pkg, name, digits, name)
             if (!picked) { cleanUp(svc); return fail("no contact found for +$phone in the forward list") }
-            // 5. Press Send in the picker.
-            if (!poll(5000) { clickByIdOrDesc(it, "$pkg:id/send", "Send") }) {
-                cleanUp(svc); return fail("Send button not found after choosing the contact")
+            delay(900)
+            // 5. Press Send. If it is not there yet, the row tap did not tick the circle: tap the circle.
+            if (!poll(2500) { findSend(it, pkg) != null }) {
+                poll(2000) { tickCircle(it, pkg) }
+                delay(700)
+            }
+            val sent = poll(5000) { root ->
+                val send = findSend(root, pkg)
+                send != null && clickNode(send)
+            }
+            if (!sent) {
+                val screen = describeScreen(svc.rootInActiveWindow)
+                cleanUp(svc)
+                return fail("selected the contact but could not press Send. Buttons seen: $screen")
             }
             delay(1800)
             return true
