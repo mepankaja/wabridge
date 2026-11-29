@@ -142,6 +142,21 @@ fun SettingsScreen(nav: NavHostController, snackbar: SnackbarHostState, onLogout
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            SettingsCard("Owner / admin number") {
+                var owner by remember { mutableStateOf(com.nxthub.wabridge.autosend.ForwardPrefs.ownerRaw(context)) }
+                OutlinedTextField(
+                    value = owner,
+                    onValueChange = { value ->
+                        owner = value.filter { ch -> ch.isDigit() }.take(15)
+                        com.nxthub.wabridge.autosend.ForwardPrefs.saveOwner(context, owner, settings.defaultCountryCode)
+                    },
+                    label = { Text("Owner number") },
+                    supportingText = { Text("Used by \"Send as forwarded\": the message goes to this chat first, then is forwarded to everyone. The number must be on WhatsApp.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             SettingsCard("Theme") {
                 RadioRow("Light", null, settings.themePref == ThemePref.LIGHT) { vm.update { it.copy(themePref = ThemePref.LIGHT) } }
                 RadioRow("Dark", null, settings.themePref == ThemePref.DARK) { vm.update { it.copy(themePref = ThemePref.DARK) } }

@@ -47,6 +47,7 @@ data class BroadcastUiState(
     val scheduledAt: Long? = null,
     val draftId: Long? = null,
     val busy: Boolean = false,
+    val forward: Boolean = false,
     val loaded: Boolean = true
 )
 
@@ -116,6 +117,8 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
     }
 
     fun notify(text: String) = say(text)
+
+    fun setForward(value: Boolean) = update { it.copy(forward = value) }
 
     // ----- step 1: recipients -----
     fun setSelectAll(value: Boolean) = update { it.copy(selectAll = value) }
@@ -267,9 +270,15 @@ class BroadcastViewModel(private val repo: Repository, draftId: Long?) : ViewMod
             say("There are no recipients to send to.")
             return
         }
+        val forward = ui.value.forward
+        if (forward && com.nxthub.wabridge.autosend.ForwardPrefs.ownerPhone(repo.appContext) == null) {
+            say("Set the owner number in Settings to send as forwarded.")
+            return
+        }
         viewModelScope.launch {
             update { it.copy(busy = true) }
             val id = repo.createCampaign(buildCampaign(CampaignStatus.IN_PROGRESS, null), list, emptyList())
+            com.nxthub.wabridge.autosend.ForwardPrefs.setForward(repo.appContext, id, forward)
             ui.value.draftId?.let { CampaignScheduler.cancel(repo.appContext, it) }
             ui.value = BroadcastUiState()
             com.nxthub.wabridge.autosend.AutoSendController.autoStartCampaignId = id

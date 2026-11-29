@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nxthub.wabridge.autosend.AutoSendController
+import com.nxthub.wabridge.autosend.ForwardFlow
+import com.nxthub.wabridge.autosend.ForwardPrefs
 import com.nxthub.wabridge.data.database.dao.CampaignWithStats
 import com.nxthub.wabridge.data.database.entities.AppSettings
 import com.nxthub.wabridge.data.database.entities.BroadcastRecipient
@@ -64,6 +66,12 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
             return
         }
         val appContext = context.applicationContext
+        val forward = ForwardPrefs.isForward(appContext, campaignId)
+        val owner = ForwardPrefs.ownerPhone(appContext)
+        if (forward && owner == null) {
+            _messages.tryEmit("Set the owner number in Settings first.")
+            return
+        }
         job = viewModelScope.launch {
             running = true
             repo.setCampaignStatus(campaignId, CampaignStatus.IN_PROGRESS)
@@ -72,10 +80,27 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
             while (!isActive() && waited < 10) { delay(100); waited++ }
             try {
                 val queue = recipients.value.filter { it.status == RecipientStatus.PENDING }
+                val template = campaign.value?.campaign?.message.orEmpty()
+                if (forward && owner != null) {
+                    // Send the message once to the owner, then forward that message to everyone.
+                    currentName = "owner"
+                    val generic = MessageFormatter.personalize(template, "there", "", "")
+                    if (!AutoSendController.sendTo(pkg, owner, generic)) {
+                        _messages.tryEmit("Could not send the message to the owner chat.")
+                        repo.setCampaignStatus(campaignId, CampaignStatus.PAUSED)
+                        return@launch
+                    }
+                    delay(1500)
+                }
                 for (r in queue) {
                     if (!isActive()) break
                     currentName = r.name
-                    val ok = AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
+                    val ok = if (forward && owner != null) {
+                        if (r.phone.takeLast(10) == owner.takeLast(10)) true
+                        else ForwardFlow.forwardTo(pkg, owner, r.name, r.phone, template)
+                    } else {
+                        AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
+                    }
                     repo.setRecipientStatus(r.id, if (ok) RecipientStatus.SENT else RecipientStatus.SKIPPED)
                     delay(2000)
                 }
