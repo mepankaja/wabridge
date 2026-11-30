@@ -272,7 +272,10 @@ object ForwardFlow {
                         found = poll(5000) { MetaAiFlow.replyNode(it, pkg, message) != null }
                     }
                 }
-                if (!found) { reason = "could not find the Meta AI reply in the chat"; continue }
+                if (!found) {
+                    reason = "could not find the Meta AI reply in the chat. The app sees: ${MetaAiFlow.describeMessages(svc.rootInActiveWindow)}"
+                    continue
+                }
                 // Long-press it (accessibility action first, then a real long touch).
                 for (gesture in listOf(false, true)) {
                     if (pressLatest(svc, pkg, message, gesture)) {
