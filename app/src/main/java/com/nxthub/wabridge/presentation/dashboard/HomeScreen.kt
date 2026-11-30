@@ -1,5 +1,10 @@
 package com.nxthub.wabridge.presentation.dashboard
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import com.nxthub.wabridge.presentation.components.AppLogo
+import com.nxthub.wabridge.presentation.components.GlassCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,10 +85,14 @@ fun HomeScreen(nav: NavHostController) {
     ) {
         item {
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(BrandGradient).padding(22.dp)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(BrandGradient)
+                    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.1f))), RoundedCornerShape(28.dp))
+                    .padding(22.dp)
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppLogo(56.dp)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Welcome to WABridge", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                             Spacer(Modifier.height(6.dp))
@@ -138,8 +147,8 @@ fun HomeScreen(nav: NavHostController) {
         val list = recent
         if (list != null && list.isEmpty()) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                GlassCard(
+                    tint = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(24.dp)
                 ) {
                     EmptyState(
@@ -155,12 +164,11 @@ fun HomeScreen(nav: NavHostController) {
         } else if (list != null) {
             items(list, key = { it.campaign.id }) { item ->
                 val c = item.campaign
-                Card(
+                GlassCard(
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (c.status == "DRAFT") nav.navigate(Routes.draft(c.id)) else nav.navigate(Routes.queue(c.id))
                     },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    tint = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Column(Modifier.padding(16.dp)) {
@@ -188,10 +196,9 @@ fun HomeScreen(nav: NavHostController) {
 
 @Composable
 private fun StatCard(label: String, value: Int, icon: ImageVector, modifier: Modifier = Modifier) {
-    Card(
+    GlassCard(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        tint = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -208,9 +215,9 @@ private fun StatCard(label: String, value: Int, icon: ImageVector, modifier: Mod
 
 @Composable
 private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Card(
+    GlassCard(
         modifier = modifier.clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
         shape = RoundedCornerShape(20.dp)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {

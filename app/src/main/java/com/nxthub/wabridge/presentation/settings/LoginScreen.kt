@@ -1,5 +1,7 @@
 package com.nxthub.wabridge.presentation.settings
 
+import com.nxthub.wabridge.presentation.components.AppLogo
+import com.nxthub.wabridge.presentation.components.GlassCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,27 +89,23 @@ fun LoginScreen(onSignedIn: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(BrandGradient)) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                Modifier.size(84.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Chat, null, tint = Color.White, modifier = Modifier.size(44.dp)) }
+            AppLogo(100.dp)
             Spacer(Modifier.height(16.dp))
-            Text("WABridge", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Text("WABridge", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
             Text(
                 "WhatsApp contacts, groups and broadcasts",
-                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(28.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            GlassCard(
+                tint = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(28.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Sign in", style = MaterialTheme.typography.titleLarge)

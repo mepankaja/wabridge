@@ -1,5 +1,9 @@
 package com.nxthub.wabridge
 
+import com.nxthub.wabridge.presentation.components.GlassBackground
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -26,14 +30,17 @@ class MainActivity : ComponentActivity() {
             val settings by app.repository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
             var signedIn by remember { mutableStateOf(AuthManager.isSignedIn(this@MainActivity)) }
             WABridgeTheme(settings.themePref) {
-                if (signedIn) {
-                    AppRoot(
-                        launchCampaign = launchCampaign.value,
-                        onLaunchConsumed = { launchCampaign.value = null },
-                        onLogout = { signedIn = false }
-                    )
-                } else {
-                    LoginScreen(onSignedIn = { signedIn = true })
+                Box(Modifier.fillMaxSize()) {
+                    GlassBackground()
+                    if (signedIn) {
+                        AppRoot(
+                            launchCampaign = launchCampaign.value,
+                            onLaunchConsumed = { launchCampaign.value = null },
+                            onLogout = { signedIn = false }
+                        )
+                    } else {
+                        LoginScreen(onSignedIn = { signedIn = true })
+                    }
                 }
             }
         }

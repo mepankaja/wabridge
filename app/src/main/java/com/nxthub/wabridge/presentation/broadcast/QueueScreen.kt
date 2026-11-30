@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.broadcast
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -167,7 +168,7 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
                     }
                 }
             } else if (c.status == CampaignStatus.COMPLETED || c.status == CampaignStatus.STOPPED) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(20.dp)) {
+                GlassCard(tint = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
@@ -195,7 +196,7 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
             }
 
             if (vm.errorText.isNotEmpty()) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(16.dp)) {
+                GlassCard(tint = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(vm.errorText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                         OutlinedButton(onClick = { vm.copyDebug(context) }, modifier = Modifier.fillMaxWidth()) {
@@ -209,7 +210,7 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
             }
 
             recipients.forEach { r ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+                GlassCard(tint = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(r.name, size = 40.dp)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {

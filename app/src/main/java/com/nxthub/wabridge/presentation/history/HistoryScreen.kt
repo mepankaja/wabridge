@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.history
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -146,10 +147,9 @@ fun HistoryScreen(nav: NavHostController, snackbar: SnackbarHostState) {
                         }
                     }
                     val reminder = c.scheduledAt?.let { "  •  reminder ${formatDateTime(it)}" } ?: ""
-                    Card(
+                    GlassCard(
                         modifier = Modifier.fillMaxWidth().clickable { openCampaign() },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        tint = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(22.dp)
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

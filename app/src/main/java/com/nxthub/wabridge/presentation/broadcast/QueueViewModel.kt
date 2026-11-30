@@ -143,7 +143,7 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
 
     /** Copies the last problem and what WhatsApp's screen looked like, to paste into the support chat. */
     fun copyDebug(context: Context) {
-        val text = "WABridge v1.0.10\n$errorText\n\n${AutoSendController.lastDump}"
+        val text = "WABridge v${com.nxthub.wabridge.BuildConfig.VERSION_NAME}\n$errorText\n\n${AutoSendController.lastDump}"
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("WABridge debug", text))
         _messages.tryEmit("Debug info copied. Paste it in the chat.")

@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.contacts
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -135,18 +136,15 @@ fun ContactsScreen(nav: NavHostController, snackbar: SnackbarHostState) {
                 ) {
                     items(list, key = { it.id }) { c ->
                         val isSelected = c.id in selected
-                        Card(
+                        GlassCard(
                             modifier = Modifier.fillMaxWidth().combinedClickable(
                                 onClick = {
                                     if (selecting) vm.toggleSelect(c.id) else nav.navigate(Routes.contactEdit(c.id))
                                 },
                                 onLongClick = { vm.toggleSelect(c.id) }
                             ),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surface
-                            ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            tint = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(18.dp)
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

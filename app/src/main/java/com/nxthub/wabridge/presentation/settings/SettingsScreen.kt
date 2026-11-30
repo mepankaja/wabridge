@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.settings
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -265,9 +266,8 @@ fun SettingsScreen(nav: NavHostController, snackbar: SnackbarHostState, onLogout
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    GlassCard(
+        tint = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(22.dp)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

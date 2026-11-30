@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.templates
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -179,10 +180,9 @@ fun TemplatesScreen(nav: NavHostController) {
                                 Text(category, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                             }
                             items(items, key = { it.id }) { t ->
-                                Card(
+                                GlassCard(
                                     modifier = Modifier.fillMaxWidth().clickable { nav.navigate(Routes.templateEdit(t.id)) },
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                    tint = MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(18.dp)
                                 ) {
                                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

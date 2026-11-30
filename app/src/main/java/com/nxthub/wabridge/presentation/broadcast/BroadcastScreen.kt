@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.broadcast
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -167,7 +168,7 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
         ) {
             Text("Choose groups", style = MaterialTheme.typography.titleMedium)
             if (groups.isEmpty()) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
+                GlassCard(tint = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("You have no groups yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(onClick = { nav.navigate(Routes.groupEdit(null)) }) { Text("Create a group") }
@@ -177,11 +178,9 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
                 groups.forEach { item ->
                     val g = item.group
                     val selected = g.id in state.groupIds
-                    Card(
+                    GlassCard(
                         modifier = Modifier.fillMaxWidth().clickable { vm.toggleGroup(g.id) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                        ),
+                        tint = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(18.dp)
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,7 +215,7 @@ fun BroadcastScreen(nav: NavHostController, snackbar: SnackbarHostState, draftId
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
             )
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+            GlassCard(tint = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

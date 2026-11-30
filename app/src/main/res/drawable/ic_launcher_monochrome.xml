@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- glass speech bubble -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M38,32 H70 A10,10 0 0 1 80,42 V58 A10,10 0 0 1 70,68 H50 L36,79 L38,68 A10,10 0 0 1 28,58 V42 A10,10 0 0 1 38,32 Z" />
+    <!-- glossy top -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38,32 H70 A10,10 0 0 1 80,42 V47 Q54,41 28,47 V42 A10,10 0 0 1 38,32 Z" />
+    <!-- bridge: arch, hangers and deck -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M34,57 Q54,33 74,57" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M42,49.3 V57 M50,45.5 V57 M58,45.5 V57 M66,49.3 V57" />
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M31,57 H77" />
+    <!-- forward arrow -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M50,62.5 H68 M63.5,59 L68,62.5 L63.5,66" />
+</vector>

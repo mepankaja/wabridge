@@ -108,10 +108,11 @@ fun AppRoot(launchCampaign: Long?, onLaunchConsumed: () -> Unit, onLogout: () ->
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) {
-                NavigationBar {
+                NavigationBar(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)) {
                     TABS.forEach { tab ->
                         NavigationBarItem(
                             selected = route == tab.route,

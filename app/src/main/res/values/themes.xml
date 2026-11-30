@@ -3,7 +3,7 @@
     <style name="Theme.WABridge" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:statusBarColor">@color/app_background</item>
-        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">#F1EAFD</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.contacts
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -206,8 +207,8 @@ fun ImportScreen(nav: NavHostController, snackbar: SnackbarHostState) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            GlassCard(
+                tint = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(20.dp)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,8 +255,8 @@ fun ImportScreen(nav: NavHostController, snackbar: SnackbarHostState) {
                 }
             }
             vm.result?.let { r ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                GlassCard(
+                    tint = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -315,8 +316,8 @@ private fun ActionCard(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    GlassCard(
+        tint = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,6 @@
 package com.nxthub.wabridge.presentation.groups
 
+import com.nxthub.wabridge.presentation.components.GlassCard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,10 +103,9 @@ fun GroupsScreen(nav: NavHostController) {
                 ) {
                     items(list, key = { it.group.id }) { item ->
                         val g = item.group
-                        Card(
+                        GlassCard(
                             modifier = Modifier.fillMaxWidth().clickable { nav.navigate(Routes.groupDetail(g.id)) },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            tint = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(22.dp)
                         ) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -306,15 +306,13 @@ fun GroupDetailScreen(nav: NavHostController, snackbar: SnackbarHostState, group
                     ) {
                         items(list, key = { it.id }) { c ->
                             val isSelected = c.id in selected
-                            Card(
+                            GlassCard(
                                 modifier = Modifier.fillMaxWidth().combinedClickable(
                                     onClick = { if (selecting) vm.toggle(c.id) },
                                     onLongClick = { vm.toggle(c.id) }
                                 ),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surface
-                                ),
+                                tint = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(16.dp)
                             ) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

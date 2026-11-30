@@ -47,7 +47,7 @@ data class BroadcastUiState(
     val scheduledAt: Long? = null,
     val draftId: Long? = null,
     val busy: Boolean = false,
-    val forward: Boolean = false,
+    val forward: Boolean = true,
     val loaded: Boolean = true
 )
 
