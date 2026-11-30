@@ -51,6 +51,20 @@ class AutoSendService : AccessibilityService() {
         }
     }
 
+    /** A real long press at the given screen position. */
+    suspend fun longPress(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 700))
+            .build()
+        val done = CompletableDeferred<Boolean>()
+        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { done.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription?) { done.complete(false) }
+        }, null)
+        return if (dispatched) done.await() else false
+    }
+
     /** A real touch at the given screen position, for buttons that do not respond to accessibility clicks. */
     suspend fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }

@@ -16,6 +16,14 @@ object AutoSendController {
     /** Short reason for the last failed forward, shown to the user. */
     @Volatile var lastFailure: String = ""
 
+    /** What WhatsApp's screen looked like to the service at the last failure (for debugging). */
+    @Volatile var lastDump: String = ""
+
+    fun captureScreen() {
+        val root = service?.rootInActiveWindow
+        lastDump = if (root == null) "no WhatsApp window was readable" else ScreenDump.dump(root)
+    }
+
     /** Campaign that should start sending as soon as its screen opens. */
     @Volatile var autoStartCampaignId: Long = -1L
 

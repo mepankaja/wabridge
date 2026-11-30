@@ -194,6 +194,20 @@ fun QueueScreen(nav: NavHostController, snackbar: SnackbarHostState, campaignId:
                 }
             }
 
+            if (vm.errorText.isNotEmpty()) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(vm.errorText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        OutlinedButton(onClick = { vm.copyDebug(context) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Copy debug info")
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = { vm.captureScreen(context) }) {
+                Text("Debug: capture WhatsApp screen (6 s)")
+            }
+
             recipients.forEach { r ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {

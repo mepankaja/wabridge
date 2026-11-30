@@ -47,14 +47,50 @@ object ForwardFlow {
 
     // ---------- Step 1: the newest Meta AI message ----------
 
-    /** Long-presses the newest message, but only when it is the text we expect (never our own request). */
-    private fun longPressLatestReply(root: AccessibilityNodeInfo, pkg: String, message: String): Boolean {
-        val last = MetaAiFlow.lastMessageNode(root, pkg) ?: return false
-        val text = last.text?.toString().orEmpty()
-        if (text.contains(MetaAiFlow.PROMPT_MARK)) return false
-        if (MetaAiFlow.normalize(text) != MetaAiFlow.normalize(message)) return false
-        val target = last.longClickableSelfOrParent() ?: last
-        return target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+    /**
+     * Long-presses the newest message, but only when it is the text we expect (never our own request).
+     * Uses the accessibility action first, or a real long touch when [gesture] is true.
+     */
+    private suspend fun pressLatest(svc: AutoSendService, pkg: String, message: String, gesture: Boolean): Boolean {
+        val end = SystemClock.elapsedRealtime() + 3000
+        while (SystemClock.elapsedRealtime() < end) {
+            val root = svc.rootInActiveWindow
+            val node = if (root != null) MetaAiFlow.replyNode(root, pkg, message) else null
+            if (node != null) {
+                if (!gesture) {
+                    val target = node.longClickableSelfOrParent()
+                    if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+                }
+                val r = Rect().also { node.getBoundsInScreen(it) }
+                return svc.longPress(r.exactCenterX(), r.exactCenterY())
+            }
+            delay(300)
+        }
+        return false
+    }
+
+    /** Opens the chat search and types the first words, which brings the newest match into view. */
+    private suspend fun searchInChat(pkg: String, snippet: String): Boolean {
+        if (snippet.isBlank()) return false
+        if (!poll(3000) { clickByIdOrDesc(it, "$pkg:id/menuitem_overflow", "More options") }) return false
+        delay(500)
+        val searchTapped = poll(2500) { root ->
+            val item = root.collect { n -> n.text?.toString().equals("Search", ignoreCase = true) }.firstOrNull()
+            item != null && click(item)
+        }
+        if (!searchTapped) return false
+        delay(600)
+        val typed = poll(3000) { root ->
+            val edit = root.collect {
+                it.className?.toString() == "android.widget.EditText" && it.viewIdResourceName != "$pkg:id/entry"
+            }.firstOrNull()
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, snippet)
+            }
+            edit != null && edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+        delay(1500)
+        return typed
     }
 
     /** The Forward arrow in the top bar that appears once the message is selected. */
@@ -66,9 +102,9 @@ object ForwardFlow {
     }
 
     /** The small Forward button shown right under the newest reply (only when it is described as Forward). */
-    private fun tapForwardUnderReply(root: AccessibilityNodeInfo, pkg: String): Boolean {
-        val last = MetaAiFlow.lastMessageNode(root, pkg) ?: return false
-        val bottom = last.bottomOnScreen()
+    private fun tapForwardUnderReply(root: AccessibilityNodeInfo, pkg: String, message: String): Boolean {
+        val anchor = MetaAiFlow.replyNode(root, pkg, message) ?: MetaAiFlow.lastMessageNode(root, pkg) ?: return false
+        val bottom = anchor.bottomOnScreen()
         val button = root.collect {
             it.contentDescription?.toString()?.contains("forward", ignoreCase = true) == true &&
                 it.topOnScreen() >= bottom - 10
@@ -216,31 +252,40 @@ object ForwardFlow {
         val svc = AutoSendController.service ?: return false
         fun fail(reason: String): Boolean {
             AutoSendController.lastFailure = reason
+            AutoSendController.captureScreen()
             return false
         }
         try {
             // 1. Open the Meta AI chat, long-press its newest message, tap Forward.
             var opened = false
             var reason = "could not reach the Forward screen from the Meta AI reply"
+            val snippet = MetaAiFlow.snippetOf(message)
             for (attempt in 1..3) {
                 svc.startActivity(
                     WhatsAppLauncher.buildChatIntent(pkg, MetaAiFlow.NUMBER, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
                 delay(2000)
-                val latest = poll(8000) { root ->
-                    val last = MetaAiFlow.lastMessageNode(root, pkg)
-                    last != null && MetaAiFlow.normalize(last.text?.toString().orEmpty()) == MetaAiFlow.normalize(message)
-                }
-                if (!latest) { reason = "the newest message in the Meta AI chat is not your text"; continue }
-                if (poll(3000) { longPressLatestReply(it, pkg, message) }) {
-                    delay(600)
-                    if (poll(3500) { tapToolbarForward(it, pkg) } && poll(3500) { isPicker(it, pkg) }) {
-                        opened = true
-                        break
+                var found = poll(8000) { MetaAiFlow.replyNode(it, pkg, message) != null }
+                if (!found && attempt >= 2) {
+                    // Use the chat search to bring the newest message with these words into view.
+                    if (searchInChat(pkg, snippet)) {
+                        found = poll(5000) { MetaAiFlow.replyNode(it, pkg, message) != null }
                     }
                 }
+                if (!found) { reason = "could not find the Meta AI reply in the chat"; continue }
+                // Long-press it (accessibility action first, then a real long touch).
+                for (gesture in listOf(false, true)) {
+                    if (pressLatest(svc, pkg, message, gesture)) {
+                        delay(700)
+                        if (poll(3500) { tapToolbarForward(it, pkg) } && poll(3500) { isPicker(it, pkg) }) {
+                            opened = true
+                            break
+                        }
+                    }
+                }
+                if (opened) break
                 // Second way: the small Forward button under the reply.
-                if (poll(2500) { tapForwardUnderReply(it, pkg) } && poll(3500) { isPicker(it, pkg) }) {
+                if (poll(2500) { tapForwardUnderReply(it, pkg, message) } && poll(3500) { isPicker(it, pkg) }) {
                     opened = true
                     break
                 }

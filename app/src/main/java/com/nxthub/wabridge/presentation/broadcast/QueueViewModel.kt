@@ -1,5 +1,7 @@
 package com.nxthub.wabridge.presentation.broadcast
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +41,10 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
     var notInstalled by mutableStateOf<String?>(null)
     var needsAccessibility by mutableStateOf(false)
 
+    /** Last problem in "Send as forwarded", kept on screen so it can be read and copied. */
+    var errorText by mutableStateOf("")
+        private set
+
     private var job: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -68,6 +74,7 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
         }
         val appContext = context.applicationContext
         val forward = ForwardPrefs.isForward(appContext, campaignId)
+        errorText = ""
         job = viewModelScope.launch {
             running = true
             repo.setCampaignStatus(campaignId, CampaignStatus.IN_PROGRESS)
@@ -83,6 +90,7 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
                     currentName = "Meta AI"
                     val problem = MetaAiFlow.prepareReply(pkg, generic)
                     if (problem != null) {
+                        errorText = "Meta AI: $problem"
                         _messages.tryEmit("Meta AI: $problem")
                         repo.setCampaignStatus(campaignId, CampaignStatus.PAUSED)
                         return@launch
@@ -98,6 +106,7 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
                         AutoSendController.sendTo(pkg, r.phone, personalMessage(r))
                     }
                     if (!ok && forward && AutoSendController.lastFailure.isNotEmpty()) {
+                        errorText = "${r.name}: ${AutoSendController.lastFailure}"
                         _messages.tryEmit("${r.name}: ${AutoSendController.lastFailure}")
                         AutoSendController.lastFailure = ""
                     }
@@ -129,6 +138,25 @@ class QueueViewModel(private val repo: Repository, private val campaignId: Long)
             repo.retryCampaign(campaignId)
             delay(400)
             startSending(context)
+        }
+    }
+
+    /** Copies the last problem and what WhatsApp's screen looked like, to paste into the support chat. */
+    fun copyDebug(context: Context) {
+        val text = "WABridge v1.0.7\n$errorText\n\n${AutoSendController.lastDump}"
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("WABridge debug", text))
+        _messages.tryEmit("Debug info copied. Paste it in the chat.")
+    }
+
+    /** Open the Meta AI chat within 6 seconds; the screen is captured and copied. */
+    fun captureScreen(context: Context) {
+        viewModelScope.launch {
+            _messages.tryEmit("Open the Meta AI chat in WhatsApp now. Capturing in 6 seconds…")
+            delay(6000)
+            AutoSendController.captureScreen()
+            errorText = "Manual capture"
+            copyDebug(context)
         }
     }
 }
