@@ -37,7 +37,7 @@ object MetaAiFlow {
         n.text?.toString()?.takeIf { it.isNotBlank() } ?: n.contentDescription?.toString().orEmpty()
 
     /** Pictures and small buttons such as the copy / forward / like / dislike icons under a reply. */
-    private fun isIcon(n: AccessibilityNodeInfo): Boolean {
+    fun isIcon(n: AccessibilityNodeInfo): Boolean {
         val (w, h) = n.sizeOnScreen()
         val label = labelOf(n).trim()
         return n.className?.toString().orEmpty().contains("Image") ||

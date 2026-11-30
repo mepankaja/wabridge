@@ -150,91 +150,62 @@ object ForwardFlow {
         return edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    /** One row of the forward list: the node, where it is on screen, and the words it shows. */
-    private class ResultRow(val node: AccessibilityNodeInfo, val rect: Rect, val text: String)
+    /** One row of the forward list: where it is on screen and the words it shows (any name or number). */
+    private class ResultRow(val node: AccessibilityNodeInfo?, val rect: Rect, val text: String)
 
     private val HEADERS = Regex(
-        "^(frequently contacted|recent chats|contacts on whatsapp|contacts|groups|other contacts)$",
+        "^(frequently contacted|recent chats|contacts on whatsapp|contacts|groups|other contacts|suggested|chats|people)$",
         RegexOption.IGNORE_CASE
     )
-
-    /** All text and descriptions inside a node, joined. */
-    private fun rowTextOf(node: AccessibilityNodeInfo): String {
-        val sb = StringBuilder()
-        fun walk(n: AccessibilityNodeInfo, depth: Int) {
-            val l = MetaAiFlow.labelOf(n)
-            if (l.isNotBlank()) sb.append(l).append(' ')
-            if (depth < 6) for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
-        }
-        walk(node, 0)
-        return sb.toString().trim()
-    }
+    private val NO_RESULTS = Regex("^(no results|no contacts|no chats|no matches).*", RegexOption.IGNORE_CASE)
 
     /**
-     * The result rows of the forward list, top to bottom, found by their shape (a wide tappable strip below
-     * the search bar), so it does not matter how WhatsApp names their parts.
+     * The first result of the forward list: the topmost text below the search bar that is not a section
+     * heading. Whatever name or number it shows, that row is the result. Its two lines (name and subtitle)
+     * are merged into one row.
      */
-    private fun findRows(root: AccessibilityNodeInfo, digits: String, name: String): List<ResultRow> {
+    private fun firstResult(root: AccessibilityNodeInfo): ResultRow? {
         val screen = Rect().also { root.getBoundsInScreen(it) }
         val w = screen.width()
         val h = screen.height()
-        if (w <= 0 || h <= 0) return emptyList()
-        val rows = root.collect { n ->
-            val r = Rect().also { n.getBoundsInScreen(it) }
-            n.isClickable && r.width() > w * 0.6 && r.height() in (h * 0.035).toInt()..(h * 0.16).toInt() &&
-                r.top > h * 0.11 && n.className?.toString() != "android.widget.EditText"
-        }.mapNotNull { n ->
-            val text = rowTextOf(n)
-            if (text.isBlank() || HEADERS.matches(text.trim()) || text.contains("Add a message", ignoreCase = true)) null
-            else ResultRow(n, Rect().also { n.getBoundsInScreen(it) }, text)
-        }.sortedBy { it.rect.top }
-        if (rows.isNotEmpty()) return rows
-
-        // Rows that are not tappable themselves: use the text that shows the number or the name.
-        return root.collect { n ->
-            val t = MetaAiFlow.labelOf(n)
-            val r = Rect().also { n.getBoundsInScreen(it) }
-            n.className?.toString() != "android.widget.EditText" && !n.isEditable && t.isNotBlank() &&
-                r.top > h * 0.11 && !HEADERS.matches(t.trim()) &&
-                ((digits.length >= 7 && t.filter { it.isDigit() }.contains(digits)) ||
-                    (name.isNotBlank() && t.trim().equals(name.trim(), ignoreCase = true)))
-        }.map { n ->
-            var row: AccessibilityNodeInfo = n
-            var p = n.parent
-            var steps = 0
-            while (p != null && steps < 5) {
-                val pr = Rect().also { p!!.getBoundsInScreen(it) }
-                if (pr.width() > w * 0.6 && pr.height() <= h * 0.16) { row = p!!; break }
-                p = p!!.parent
-                steps++
-            }
-            val rr = Rect().also { row.getBoundsInScreen(it) }
-            ResultRow(row, Rect(screen.left, rr.top, screen.right, rr.bottom), rowTextOf(row))
-        }.sortedBy { it.rect.top }
+        if (w <= 0 || h <= 0) return null
+        val search = root.collect {
+            it.className?.toString() == "android.widget.EditText" && addMessageBox(root)?.equals(it) != true
+        }.minByOrNull { it.topOnScreen() }
+        val top = maxOf(search?.bottomOnScreen() ?: 0, (h * 0.11).toInt())
+        val nodes = root.collect { n ->
+            val t = MetaAiFlow.labelOf(n).trim()
+            n.className?.toString() != "android.widget.EditText" && !n.isEditable && t.isNotEmpty() &&
+                n.topOnScreen() >= top - 2 && n.bottomOnScreen() <= h * 0.8 &&
+                !HEADERS.matches(t) && !NO_RESULTS.matches(t) && !t.contains("Add a message", ignoreCase = true) &&
+                !MetaAiFlow.isIcon(n)
+        }.sortedBy { it.topOnScreen() }
+        val first = nodes.firstOrNull() ?: return null
+        val sameRow = nodes.filter { it.topOnScreen() - first.topOnScreen() < h * 0.06 }
+        val rect = Rect(screen.left, sameRow.minOf { it.topOnScreen() }, screen.right, sameRow.maxOf { it.bottomOnScreen() })
+        val clickable = first.clickableSelfOrParent()?.takeIf {
+            Rect().also { r -> it.getBoundsInScreen(r) }.height() < h * 0.2
+        }
+        return ResultRow(clickable, rect, sameRow.joinToString(" ") { MetaAiFlow.labelOf(it).trim() })
     }
 
-    /** The first result, preferring the row that shows this number or name when several are listed. */
-    private fun chooseRow(rows: List<ResultRow>, digits: String, name: String): ResultRow {
-        rows.firstOrNull { digits.length >= 7 && it.text.filter { c -> c.isDigit() }.contains(digits) }?.let { return it }
-        rows.firstOrNull { name.isNotBlank() && it.text.contains(name.trim(), ignoreCase = true) }?.let { return it }
-        return rows.first()
-    }
-
-    /** Types the query, waits for the list to settle, and returns the first result. */
-    private suspend fun searchAndPick(
-        svc: AutoSendService, pkg: String, query: String, digits: String, name: String
-    ): ResultRow? {
+    /** Types the query, waits for the list to update, and returns the first result. */
+    private suspend fun searchAndPick(svc: AutoSendService, pkg: String, query: String): ResultRow? {
+        val before = svc.rootInActiveWindow?.let { firstResult(it)?.text }.orEmpty()
         if (!poll(6000) { typeInSearch(it, pkg, query) }) return null
-        delay(900)
+        delay(700)
+        val start = SystemClock.elapsedRealtime()
         var previous = ""
-        val end = SystemClock.elapsedRealtime() + 5500
-        while (SystemClock.elapsedRealtime() < end) {
+        while (SystemClock.elapsedRealtime() - start < 6000) {
             val root = svc.rootInActiveWindow
             val p = root?.packageName?.toString()
             if (root != null && (p == "com.whatsapp" || p == "com.whatsapp.w4b")) {
-                val rows = findRows(root, digits, name)
-                val signature = rows.joinToString("|") { it.text }
-                if (rows.isNotEmpty() && signature == previous) return chooseRow(rows, digits, name)
+                val row = firstResult(root)
+                val signature = row?.text.orEmpty()
+                // Take it once it stopped changing and the list is no longer the one from before typing.
+                if (row != null && signature == previous && (signature != before || SystemClock.elapsedRealtime() - start > 3000)) {
+                    return row
+                }
                 previous = signature
             }
             delay(450)
@@ -260,45 +231,44 @@ object ForwardFlow {
     }
 
     /** The name of the ticked contact, shown in the bar at the bottom of the forward list. */
-    private fun stripLabel(root: AccessibilityNodeInfo, digits: String, name: String): AccessibilityNodeInfo? {
+    private fun stripLabel(root: AccessibilityNodeInfo, rowText: String): AccessibilityNodeInfo? {
         val h = Rect().also { root.getBoundsInScreen(it) }.height()
-        if (h <= 0) return null
+        if (h <= 0 || rowText.isBlank()) return null
         return root.collect { n ->
-            val t = MetaAiFlow.labelOf(n)
-            n.className?.toString() != "android.widget.EditText" && t.isNotBlank() &&
-                n.topOnScreen() > h * 0.72 &&
-                ((digits.length >= 7 && t.filter { it.isDigit() }.contains(digits)) ||
-                    (name.isNotBlank() && t.trim().equals(name.trim(), ignoreCase = true)))
+            val t = MetaAiFlow.labelOf(n).trim()
+            n.className?.toString() != "android.widget.EditText" && t.length >= 2 &&
+                !t.equals("Send", ignoreCase = true) && n.topOnScreen() > h * 0.72 &&
+                rowText.contains(t, ignoreCase = true)
         }.minByOrNull { it.topOnScreen() }
     }
 
     /** Someone is ticked once the Send arrow, the "Add a message" bar or a checked circle shows. */
-    private fun isTicked(root: AccessibilityNodeInfo, pkg: String, digits: String, name: String): Boolean =
+    private fun isTicked(root: AccessibilityNodeInfo, pkg: String, rowText: String): Boolean =
         findSendButton(root, pkg) != null || addMessageBox(root) != null ||
             root.findAccessibilityNodeInfosByText("Add a message").isNotEmpty() ||
             root.collect { it.isChecked }.isNotEmpty() ||
-            stripLabel(root, digits, name) != null
+            stripLabel(root, rowText) != null
 
     /**
-     * Ticks the row like a finger would: an accessibility click on the row first, then a real touch on its
-     * circle, then a real touch on its name. Stops as soon as the contact shows as ticked.
+     * Ticks the first result like a finger would: an accessibility click on the row first, then a real touch
+     * on its circle, then a real touch on its name. Stops as soon as the contact shows as ticked.
      */
-    private suspend fun tickRow(svc: AutoSendService, pkg: String, row: ResultRow, digits: String, name: String): Boolean {
+    private suspend fun tickRow(svc: AutoSendService, pkg: String, row: ResultRow): Boolean {
         val y = row.rect.exactCenterY()
-        click(row.node)
+        row.node?.let { click(it) }
         delay(900)
-        if (poll(1200) { isTicked(it, pkg, digits, name) }) return true
+        if (poll(1200) { isTicked(it, pkg, row.text) }) return true
         svc.tap(row.rect.right - row.rect.width() * 0.075f, y)
         delay(900)
-        if (poll(1200) { isTicked(it, pkg, digits, name) }) return true
+        if (poll(1200) { isTicked(it, pkg, row.text) }) return true
         svc.tap(row.rect.left + row.rect.width() * 0.45f, y)
         delay(900)
-        return poll(1500) { isTicked(it, pkg, digits, name) }
+        return poll(1500) { isTicked(it, pkg, row.text) }
     }
 
     /** Real touch on the Send arrow, which sits on the same row as the ticked contact's name at the bottom. */
-    private suspend fun tapSendFallback(svc: AutoSendService, root: AccessibilityNodeInfo, digits: String, name: String): Boolean {
-        val label = stripLabel(root, digits, name) ?: run {
+    private suspend fun tapSendFallback(svc: AutoSendService, root: AccessibilityNodeInfo, rowText: String): Boolean {
+        val label = stripLabel(root, rowText) ?: run {
             val box = addMessageBox(root) ?: return false
             val boxBottom = box.bottomOnScreen()
             root.collect {
@@ -379,15 +349,15 @@ object ForwardFlow {
             delay(900)
             // 2. Search by phone number (fall back to the name) and take the first result.
             val digits = phone.filter { it.isDigit() }.takeLast(10)
-            var row = if (digits.length >= 7) searchAndPick(svc, pkg, digits, digits, name) else null
-            if (row == null) row = searchAndPick(svc, pkg, name, digits, name)
+            var row = if (digits.length >= 7) searchAndPick(svc, pkg, digits) else null
+            if (row == null) row = searchAndPick(svc, pkg, name)
             if (row == null) {
                 val seen = describeScreen(svc.rootInActiveWindow)
                 cleanUp(svc)
                 return fail("no result row found for +$phone. Screen: $seen")
             }
             // 3. Tick it (click, then a real touch on the circle if needed).
-            if (!tickRow(svc, pkg, row, digits, name)) {
+            if (!tickRow(svc, pkg, row)) {
                 cleanUp(svc)
                 return fail("could not tick the first result (${row.text.take(40)})")
             }
@@ -397,7 +367,7 @@ object ForwardFlow {
             if (sent) sent = poll(4000) { !stillInPicker(it, pkg) }
             if (!sent) {
                 val root = svc.rootInActiveWindow
-                if (root != null && stillInPicker(root, pkg) && tapSendFallback(svc, root, digits, name)) {
+                if (root != null && stillInPicker(root, pkg) && tapSendFallback(svc, root, row.text)) {
                     sent = poll(4000) { !stillInPicker(it, pkg) }
                 }
             }
