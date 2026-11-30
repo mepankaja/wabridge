@@ -1,6 +1,9 @@
 package com.nxthub.wabridge.autosend
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import kotlinx.coroutines.CompletableDeferred
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -46,5 +49,19 @@ class AutoSendService : AccessibilityService() {
         return root.findAccessibilityNodeInfosByText("Send").firstOrNull {
             it.isClickable && it.isEnabled && it.contentDescription?.toString().equals("Send", ignoreCase = true)
         }
+    }
+
+    /** A real touch at the given screen position, for buttons that do not respond to accessibility clicks. */
+    suspend fun tap(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        val done = CompletableDeferred<Boolean>()
+        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { done.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription?) { done.complete(false) }
+        }, null)
+        return if (dispatched) done.await() else false
     }
 }

@@ -2,6 +2,7 @@ package com.nxthub.wabridge.autosend
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -9,11 +10,14 @@ import com.nxthub.wabridge.whatsapp.WhatsAppLauncher
 import kotlinx.coroutines.delay
 
 /**
- * "Send as forwarded" only. Forwards the Meta AI reply to one person through
- * WhatsApp's own Forward screens, so the recipient sees the "Forwarded" label.
+ * "Send as forwarded" only. Forwards the newest message of the Meta AI chat (its reply) to one person
+ * through WhatsApp's own Forward screens, so the recipient sees the "Forwarded" label.
  * Normal sending does not use this file.
  */
 object ForwardFlow {
+
+    /** Bounds of the result row that was tapped last, used for a real touch on its circle if needed. */
+    private var lastRow: Rect? = null
 
     private suspend fun poll(timeoutMs: Long, step: (AccessibilityNodeInfo) -> Boolean): Boolean {
         val svc = AutoSendController.service ?: return false
@@ -41,56 +45,70 @@ object ForwardFlow {
         return byDesc?.let { click(it) } ?: false
     }
 
-    private fun isPicker(root: AccessibilityNodeInfo, pkg: String): Boolean =
-        root.findAccessibilityNodeInfosByViewId("$pkg:id/contactpicker_row_name").isNotEmpty() ||
-            root.findAccessibilityNodeInfosByText("Forward to").isNotEmpty() ||
-            root.findAccessibilityNodeInfosByText("Frequently contacted").isNotEmpty()
+    // ---------- Step 1: the newest Meta AI message ----------
 
-    private fun longPressLastMessage(root: AccessibilityNodeInfo, pkg: String, snippet: String): Boolean {
-        // Only accept the message we just sent (matched by its text) so an older broadcast is never forwarded.
-        val candidates = if (snippet.isNotBlank()) {
-            root.findAccessibilityNodeInfosByText(snippet).filter {
-                it.className?.toString() != "android.widget.EditText" &&
-                    it.text?.toString()?.contains(MetaAiFlow.PROMPT_MARK) != true
-            }
-        } else {
-            root.collect { it.viewIdResourceName == "$pkg:id/message_text" }
-        }
-        val last = candidates.maxByOrNull { it.bottomOnScreen() } ?: return false
+    /** Long-presses the newest message, but only when it is the text we expect (never our own request). */
+    private fun longPressLatestReply(root: AccessibilityNodeInfo, pkg: String, message: String): Boolean {
+        val last = MetaAiFlow.lastMessageNode(root, pkg) ?: return false
+        val text = last.text?.toString().orEmpty()
+        if (text.contains(MetaAiFlow.PROMPT_MARK)) return false
+        if (MetaAiFlow.normalize(text) != MetaAiFlow.normalize(message)) return false
         val target = last.longClickableSelfOrParent() ?: last
         return target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
     }
 
-    /**
-     * Meta AI shows small buttons under its reply: copy, forward, like, dislike. Taps the forward one,
-     * by its description when it has one, otherwise as the second icon of that row.
-     */
-    private fun tapForwardUnderReply(root: AccessibilityNodeInfo, snippet: String): Boolean {
-        val reply = MetaAiFlow.replyNode(root, snippet) ?: return false
-        val replyBottom = reply.bottomOnScreen()
-        val byDesc = root.collect {
-            it.contentDescription?.toString()?.contains("forward", ignoreCase = true) == true &&
-                it.topOnScreen() >= replyBottom - 10
-        }.minByOrNull { it.topOnScreen() }
-        if (byDesc != null) return click(byDesc)
-
-        val icons = root.collect {
-            val (w, h) = it.sizeOnScreen()
-            it.isClickable && w in 1..260 && h in 1..260 &&
-                it.className?.toString() != "android.widget.EditText" &&
-                it.topOnScreen() >= replyBottom - 10 && it.topOnScreen() <= replyBottom + 320
-        }.sortedBy { it.leftOnScreen() }
-        if (icons.size >= 3) return icons[1].performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        return false
+    /** The Forward arrow in the top bar that appears once the message is selected. */
+    private fun tapToolbarForward(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        if (clickByIdOrDesc(root, "$pkg:id/menuitem_forward", "Forward")) return true
+        // Fallback: bar icons are back, reply, forward, copy, delete, more.
+        val bar = root.collect { it.isClickable && it.bottomOnScreen() < 330 }.sortedBy { it.leftOnScreen() }
+        return if (bar.size == 6) bar[2].performAction(AccessibilityNodeInfo.ACTION_CLICK) else false
     }
+
+    /** The small Forward button shown right under the newest reply (only when it is described as Forward). */
+    private fun tapForwardUnderReply(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        val last = MetaAiFlow.lastMessageNode(root, pkg) ?: return false
+        val bottom = last.bottomOnScreen()
+        val button = root.collect {
+            it.contentDescription?.toString()?.contains("forward", ignoreCase = true) == true &&
+                it.topOnScreen() >= bottom - 10
+        }.minByOrNull { it.topOnScreen() } ?: return false
+        return click(button)
+    }
+
+    // ---------- Step 2: the forward list ----------
+
+    private fun isPicker(root: AccessibilityNodeInfo, pkg: String): Boolean =
+        root.findAccessibilityNodeInfosByViewId("$pkg:id/contactpicker_row_name").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Forward to").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Frequently contacted").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Recent chats").isNotEmpty() ||
+            root.collect {
+                it.className?.toString() == "android.widget.EditText" && it.viewIdResourceName != "$pkg:id/entry"
+            }.isNotEmpty()
+
+    /** True while the forward list (or its "Add a message" bar) is still on screen. */
+    private fun stillInPicker(root: AccessibilityNodeInfo, pkg: String): Boolean =
+        root.findAccessibilityNodeInfosByViewId("$pkg:id/contactpicker_row_name").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Frequently contacted").isNotEmpty() ||
+            root.findAccessibilityNodeInfosByText("Recent chats").isNotEmpty() ||
+            addMessageBox(root) != null
+
+    private fun addMessageBox(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        root.collect {
+            it.className?.toString() == "android.widget.EditText" &&
+                (it.hintText?.toString()?.contains("Add a message", ignoreCase = true) == true ||
+                    it.text?.toString()?.contains("Add a message", ignoreCase = true) == true)
+        }.firstOrNull()
 
     private fun typeInSearch(root: AccessibilityNodeInfo, pkg: String, text: String): Boolean {
         if (!isPicker(root, pkg)) return false
         val edit = root.collect {
-            it.className?.toString() == "android.widget.EditText" && it.viewIdResourceName != "$pkg:id/entry"
+            it.className?.toString() == "android.widget.EditText" &&
+                it.viewIdResourceName != "$pkg:id/entry" && addMessageBox(root)?.equals(it) != true
         }.firstOrNull()
         if (edit == null) {
-            clickByIdOrDesc(root, "$pkg:id/menuitem_search", "Search") // open the search box, then retry
+            clickByIdOrDesc(root, "$pkg:id/menuitem_search", "Search") // the magnifier opens the search box
             return false
         }
         val args = Bundle().apply {
@@ -99,9 +117,14 @@ object ForwardFlow {
         return edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    private fun rowBounds(node: AccessibilityNodeInfo): Rect {
+        val row = node.clickableSelfOrParent() ?: node
+        return Rect().also { row.getBoundsInScreen(it) }
+    }
+
     /**
-     * Taps the search result: the row that shows this phone number (or this exact name). Falls back to
-     * the first real row of the list, never a section heading such as "Frequently contacted".
+     * Taps the search result: the row that shows this phone number (or this exact name). When the list
+     * holds exactly one row, that row. Never guesses from an unfiltered list.
      */
     private fun selectResult(root: AccessibilityNodeInfo, pkg: String, digits: String, name: String): Boolean {
         val match = root.collect { n ->
@@ -112,19 +135,14 @@ object ForwardFlow {
                     (name.isNotBlank() && t.trim().equals(name.trim(), ignoreCase = true))
                 )
         }.minByOrNull { it.topOnScreen() }
-        if (match != null) return click(match)
-
-        val byId = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
-            .minByOrNull { it.topOnScreen() }
-        if (byId != null) return click(byId)
-
-        val list = root.collect {
-            val c = it.className?.toString().orEmpty()
-            c.endsWith("RecyclerView") || c.endsWith("ListView")
-        }.firstOrNull() ?: return false
-        for (i in 0 until list.childCount) {
-            val child = list.getChild(i) ?: continue
-            if (child.isClickable) return child.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (match != null) {
+            lastRow = rowBounds(match)
+            return click(match)
+        }
+        val rows = root.collect { it.viewIdResourceName == "$pkg:id/contactpicker_row_name" }
+        if (rows.size == 1) {
+            lastRow = rowBounds(rows[0])
+            return click(rows[0])
         }
         return false
     }
@@ -135,7 +153,9 @@ object ForwardFlow {
         return poll(3500) { selectResult(it, pkg, digits, name) }
     }
 
-    /** The green Send arrow in the forward picker (it appears once someone is ticked). */
+    // ---------- Step 3: tick and send ----------
+
+    /** The green Send arrow in the forward list (it appears once someone is ticked). */
     private fun findSendButton(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
         root.findAccessibilityNodeInfosByViewId("$pkg:id/send").firstOrNull()?.clickableSelfOrParent()?.let { return it }
         val candidates = root.collect { n ->
@@ -150,15 +170,27 @@ object ForwardFlow {
         return candidates.firstNotNullOfOrNull { it.clickableSelfOrParent() }
     }
 
-    /** Taps the selection circle of the first result, in case tapping the row did not tick it. */
-    private fun tickCircle(root: AccessibilityNodeInfo, pkg: String): Boolean {
-        val circle = root.collect {
-            val c = it.className?.toString().orEmpty()
-            val id = it.viewIdResourceName.orEmpty()
-            c.endsWith("CheckBox") || c.endsWith("RadioButton") ||
-                id.contains("check", ignoreCase = true) || id.contains("select", ignoreCase = true)
+    /** Someone is ticked once the Send arrow or the "Add a message" bar is showing. */
+    private fun isTicked(root: AccessibilityNodeInfo, pkg: String): Boolean =
+        findSendButton(root, pkg) != null || addMessageBox(root) != null
+
+    /** Real touch on the selection circle at the right end of the tapped row. */
+    private suspend fun tapCircle(svc: AutoSendService): Boolean {
+        val r = lastRow ?: return false
+        return svc.tap(r.right - 70f, r.exactCenterY())
+    }
+
+    /** Real touch on the Send arrow, which sits on the row below the "Add a message" box. */
+    private suspend fun tapSendFallback(svc: AutoSendService, root: AccessibilityNodeInfo): Boolean {
+        val box = addMessageBox(root) ?: return false
+        val boxBottom = box.bottomOnScreen()
+        val label = root.collect {
+            it.className?.toString() != "android.widget.EditText" && !it.text.isNullOrBlank() &&
+                it.topOnScreen() >= boxBottom - 5
         }.minByOrNull { it.topOnScreen() } ?: return false
-        return click(circle)
+        val bounds = Rect().also { root.getBoundsInScreen(it) }
+        val labelRect = Rect().also { label.getBoundsInScreen(it) }
+        return svc.tap(bounds.right * 0.915f, labelRect.exactCenterY())
     }
 
     private fun describeScreen(root: AccessibilityNodeInfo?): String {
@@ -182,53 +214,66 @@ object ForwardFlow {
     /** Returns true when the Meta AI reply was forwarded to this person. */
     suspend fun forwardTo(pkg: String, name: String, phone: String, message: String): Boolean {
         val svc = AutoSendController.service ?: return false
-        val snippet = MetaAiFlow.snippetOf(message)
         fun fail(reason: String): Boolean {
             AutoSendController.lastFailure = reason
             return false
         }
         try {
-            // 1. Open the Meta AI chat, which holds the reply.
-            svc.startActivity(
-                WhatsAppLauncher.buildChatIntent(pkg, MetaAiFlow.NUMBER, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            delay(1800)
-            // 2. Tap the Forward button under the reply (fallback: long-press the reply, then Forward).
+            // 1. Open the Meta AI chat, long-press its newest message, tap Forward.
             var opened = false
+            var reason = "could not reach the Forward screen from the Meta AI reply"
             for (attempt in 1..3) {
-                if (poll(5000) { tapForwardUnderReply(it, snippet) } && poll(3500) { isPicker(it, pkg) }) {
-                    opened = true
-                    break
+                svc.startActivity(
+                    WhatsAppLauncher.buildChatIntent(pkg, MetaAiFlow.NUMBER, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                delay(2000)
+                val latest = poll(8000) { root ->
+                    val last = MetaAiFlow.lastMessageNode(root, pkg)
+                    last != null && MetaAiFlow.normalize(last.text?.toString().orEmpty()) == MetaAiFlow.normalize(message)
                 }
-                if (poll(4000) { longPressLastMessage(it, pkg, snippet) }) {
+                if (!latest) { reason = "the newest message in the Meta AI chat is not your text"; continue }
+                if (poll(3000) { longPressLatestReply(it, pkg, message) }) {
                     delay(600)
-                    if (poll(3000) { clickByIdOrDesc(it, "$pkg:id/menuitem_forward", "Forward") } &&
-                        poll(3500) { isPicker(it, pkg) }
-                    ) {
+                    if (poll(3500) { tapToolbarForward(it, pkg) } && poll(3500) { isPicker(it, pkg) }) {
                         opened = true
                         break
                     }
                 }
+                // Second way: the small Forward button under the reply.
+                if (poll(2500) { tapForwardUnderReply(it, pkg) } && poll(3500) { isPicker(it, pkg) }) {
+                    opened = true
+                    break
+                }
             }
-            if (!opened) { cleanUp(svc); return fail("could not reach the Forward screen from the Meta AI reply") }
+            if (!opened) { cleanUp(svc); return fail(reason) }
             delay(900)
-            // 3. Search by phone number, tick that contact; fall back to the name.
+            // 2. Search by phone number (fall back to the name) and tap the result.
             val digits = phone.filter { it.isDigit() }.takeLast(10)
             var picked = digits.length >= 7 && searchAndPick(pkg, digits, digits, name)
             if (!picked) picked = searchAndPick(pkg, name, digits, name)
             if (!picked) { cleanUp(svc); return fail("no contact found for +$phone in the forward list") }
-            delay(900)
-            // 4. Make sure the contact is ticked (the Send arrow shows up), then press Send.
-            if (!poll(2000) { findSendButton(it, pkg) != null }) {
-                poll(2000) { tickCircle(it, pkg) }
-                delay(700)
+            delay(1000)
+            // 3. Make sure the contact is ticked; if not, touch the circle for real.
+            if (!poll(2000) { isTicked(it, pkg) }) {
+                tapCircle(svc)
+                delay(900)
+                if (!poll(2500) { isTicked(it, pkg) }) { cleanUp(svc); return fail("could not tick the contact +$phone") }
             }
-            if (!poll(5000) { findSendButton(it, pkg)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }) {
+            // 4. Press Send, then check that the forward list closed.
+            var sent = poll(4000) { findSendButton(it, pkg)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
+            if (sent) sent = poll(4000) { !stillInPicker(it, pkg) }
+            if (!sent) {
+                val root = svc.rootInActiveWindow
+                if (root != null && stillInPicker(root, pkg) && tapSendFallback(svc, root)) {
+                    sent = poll(4000) { !stillInPicker(it, pkg) }
+                }
+            }
+            if (!sent) {
                 val seen = describeScreen(svc.rootInActiveWindow)
                 cleanUp(svc)
-                return fail("Send not found after ticking the contact. Screen: $seen")
+                return fail("Send did not go through. Screen: $seen")
             }
-            delay(1800)
+            delay(1500)
             return true
         } catch (e: Exception) {
             cleanUp(svc)
